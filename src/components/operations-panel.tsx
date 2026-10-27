@@ -717,18 +717,19 @@ export default function OperationsPanel({
                   >
                     <div
                       style={{
-                        width: 40,
-                        height: 40,
-                        borderRadius: 20,
+                        width: 36,
+                        height: 36,
+                        borderRadius: "var(--radius-sm)",
                         display: "flex",
                         alignItems: "center",
                         justifyContent: "center",
                         flexShrink: 0,
                         background: isPositive
-                          ? "rgba(16, 185, 129, 0.1)"
+                          ? "rgba(16, 185, 129, 0.12)"
                           : isNegative
-                            ? "rgba(239, 68, 68, 0.1)"
+                            ? "rgba(239, 68, 68, 0.12)"
                             : "var(--surface)",
+                        border: `1px solid ${isPositive ? "rgba(16, 185, 129, 0.25)" : isNegative ? "rgba(239, 68, 68, 0.25)" : "var(--border)"}`,
                         color: isPositive
                           ? "#10b981"
                           : isNegative
@@ -736,7 +737,7 @@ export default function OperationsPanel({
                             : "var(--muted)",
                       }}
                     >
-                      <ArrowRightLeft size={18} />
+                      <ArrowRightLeft size={16} />
                     </div>
 
                     <div
@@ -822,122 +823,53 @@ export default function OperationsPanel({
         </section>
       )}
       {path === "/admin/settings" && (
-        <div className="grid-layout">
-          <section className="panel settings-form">
-            <h2>Cài đặt cửa hàng</h2>
-            <p className="muted small-text">
-              Thông tin cửa hàng sẽ hiển thị trên ứng dụng và hóa đơn in cho
-              khách.
-            </p>
-            <form
-              className="stack-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const f = new FormData(e.currentTarget);
-                run(async () => {
-                  const s = { ...data.settings };
-                  s.name = String(f.get("name") || "").trim();
-                  s.address = String(f.get("address") || "").trim();
-                  s.phone = String(f.get("phone") || "").trim();
-                  s.receipt_footer = String(
-                    f.get("receipt_footer") || "",
-                  ).trim();
-                  if (await onSave({ type: "settings", payload: s })) {
+        <section className="panel settings-form">
+          <h2>Đối soát đơn chờ đồng bộ</h2>
+          <p className="muted small-text">
+            Giữ nguyên số tiền khách đã trả. Quản lý xác nhận đơn, người bán
+            và lý do trước khi ghi nhận. Ca đã đóng sẽ được gửi duyệt lại.
+          </p>
+          {queue
+            .filter((q) => q.shop_id === data.shop_id)
+            .map((q) => (
+              <form
+                className="queue-item stack-form"
+                key={q.id}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const f = new FormData(e.currentTarget);
+                  run(async () => {
+                    await resolvePending(q, String(f.get("reason")));
+                    setQueue(await pending());
                     await onReload();
-                  }
-                });
-              }}
-            >
-              <Field label="Tên cửa hàng">
-                <input
-                  name="name"
-                  required
-                  defaultValue={data.settings.name}
-                  maxLength={100}
-                />
-              </Field>
-              <Field label="Địa chỉ">
-                <input
-                  name="address"
-                  defaultValue={data.settings.address}
-                  maxLength={200}
-                />
-              </Field>
-              <div className="form-grid">
-                <Field label="Số điện thoại">
-                  <input
-                    name="phone"
-                    defaultValue={data.settings.phone}
-                    maxLength={30}
-                  />
-                </Field>
-              </div>
-              <Field label="Lời chúc cuối hóa đơn">
-                <textarea
-                  name="receipt_footer"
-                  defaultValue={data.settings.receipt_footer}
-                  maxLength={300}
-                  rows={3}
-                />
-              </Field>
-              <button
-                className="primary"
-                disabled={busy}
-                data-state={busy ? "loading" : undefined}
+                  });
+                }}
               >
-                Lưu cài đặt
-              </button>
-            </form>
-          </section>
-
-          <section className="panel settings-form">
-            <h2>Đối soát đơn chờ đồng bộ</h2>
-            <p className="muted small-text">
-              Giữ nguyên số tiền khách đã trả. Quản lý xác nhận đơn, người bán
-              và lý do trước khi ghi nhận. Ca đã đóng sẽ được gửi duyệt lại.
-            </p>
-            {queue
-              .filter((q) => q.shop_id === data.shop_id)
-              .map((q) => (
-                <form
-                  className="queue-item stack-form"
-                  key={q.id}
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const f = new FormData(e.currentTarget);
-                    run(async () => {
-                      await resolvePending(q, String(f.get("reason")));
-                      setQueue(await pending());
-                      await onReload();
-                    });
-                  }}
+                <strong>
+                  {money(
+                    q.payload.cash + q.payload.transfer + q.payload.card,
+                  )}{" "}
+                  ·{" "}
+                  {data.members.find((m) => m.id === q.actor_id)?.name ||
+                    q.actor_id}
+                </strong>
+                <p>{q.error || "Chờ đồng bộ"}</p>
+                <Field label="Lý do xác nhận thủ công">
+                  <input name="reason" required />
+                </Field>
+                <button
+                  className="primary"
+                  disabled={busy}
+                  data-state={busy ? "loading" : undefined}
                 >
-                  <strong>
-                    {money(
-                      q.payload.cash + q.payload.transfer + q.payload.card,
-                    )}{" "}
-                    ·{" "}
-                    {data.members.find((m) => m.id === q.actor_id)?.name ||
-                      q.actor_id}
-                  </strong>
-                  <p>{q.error || "Chờ đồng bộ"}</p>
-                  <Field label="Lý do xác nhận thủ công">
-                    <input name="reason" required />
-                  </Field>
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    data-state={busy ? "loading" : undefined}
-                  >
-                    Xác nhận & ghi nhận đơn
-                  </button>
-                </form>
-              ))}
-            {!queue.length && (
-              <p className="muted">Không có đơn cần chờ đối soát thủ công.</p>
-            )}
-          </section>
-        </div>
+                  Xác nhận & ghi nhận đơn
+                </button>
+              </form>
+            ))}
+          {!queue.length && (
+            <p className="muted">Không có đơn cần chờ đối soát thủ công.</p>
+          )}
+        </section>
       )}
     </div>
   );

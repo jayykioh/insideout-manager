@@ -84,8 +84,8 @@ export default function Reports({ data }: { data: Snapshot }) {
   }
   return (
     <>
-      <div className="report-toolbar">
-        <div className="form-grid">
+      <div className="report-toolbar-modern">
+        <div className="report-date-inputs">
           <label className="field">
             <span>Từ ngày</span>
             <input
@@ -107,15 +107,11 @@ export default function Reports({ data }: { data: Snapshot }) {
             />
           </label>
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 16, overflowX: "auto", paddingBottom: 4, scrollbarWidth: "none", WebkitOverflowScrolling: "touch" }}>
-          <div style={{ display: "flex", flexShrink: 0, background: "var(--surface)", padding: 4, borderRadius: 10, gap: 4, border: "1px solid var(--border)", alignItems: "center" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <div className="report-segmented-control">
             <button
-              style={{ 
-                background: from === today && to === today ? "var(--bg)" : "transparent",
-                color: from === today && to === today ? "var(--fg)" : "var(--muted)",
-                boxShadow: from === today && to === today ? "0 2px 5px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.02)" : "none",
-                border: "none", padding: "6px 14px", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", transition: "background 200ms ease-out, color 200ms ease-out, box-shadow 200ms ease-out" 
-              }}
+              type="button"
+              className={from === today && to === today ? "active" : ""}
               onClick={() => {
                 setFrom(today);
                 setTo(today);
@@ -124,26 +120,8 @@ export default function Reports({ data }: { data: Snapshot }) {
               Hôm nay
             </button>
             <button
-              style={{ 
-                background: from === "2020-01-01" && to === today ? "var(--bg)" : "transparent",
-                color: from === "2020-01-01" && to === today ? "var(--fg)" : "var(--muted)",
-                boxShadow: from === "2020-01-01" && to === today ? "0 2px 5px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.02)" : "none",
-                border: "none", padding: "6px 14px", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", transition: "background 200ms ease-out, color 200ms ease-out, box-shadow 200ms ease-out" 
-              }}
-              onClick={() => {
-                setFrom("2020-01-01");
-                setTo(today);
-              }}
-            >
-              Toàn bộ
-            </button>
-            <button
-              style={{ 
-                background: from === today.slice(0, 7) + "-01" && to === today ? "var(--bg)" : "transparent",
-                color: from === today.slice(0, 7) + "-01" && to === today ? "var(--fg)" : "var(--muted)",
-                boxShadow: from === today.slice(0, 7) + "-01" && to === today ? "0 2px 5px rgba(0,0,0,0.06), 0 0 0 1px rgba(0,0,0,0.02)" : "none",
-                border: "none", padding: "6px 14px", borderRadius: 6, fontSize: 13, fontWeight: 500, cursor: "pointer", transition: "background 200ms ease-out, color 200ms ease-out, box-shadow 200ms ease-out" 
-              }}
+              type="button"
+              className={from === today.slice(0, 7) + "-01" && to === today ? "active" : ""}
               onClick={() => {
                 setFrom(today.slice(0, 7) + "-01");
                 setTo(today);
@@ -151,97 +129,72 @@ export default function Reports({ data }: { data: Snapshot }) {
             >
               Tháng này
             </button>
+            <button
+              type="button"
+              className={from === "2020-01-01" && to === today ? "active" : ""}
+              onClick={() => {
+                setFrom("2020-01-01");
+                setTo(today);
+              }}
+            >
+              Toàn bộ
+            </button>
           </div>
-          <button className="secondary" style={{ flexShrink: 0, padding: "6px 14px", fontSize: 13, height: 32, gap: 6, border: "1px solid var(--border)", background: "var(--surface)", borderRadius: 8 }} onClick={exportCsv}>
+          <button className="secondary" style={{ height: 34, padding: "0 14px", gap: 6 }} onClick={exportCsv}>
             <Download size={14} />
             <span className="hide-on-mobile">Tải CSV</span>
           </button>
         </div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 16, marginBottom: 24 }}>
+
+      <div className="report-figures-grid">
         {figures.map(([label, value]) => {
           const isErrorState = typeof value === "string" && (value.includes("Thiếu") || value.includes("Chưa"));
+          const isResult = label === "Kết quả vận hành";
           return (
-            <section key={label} className="panel" style={{ padding: "16px 20px", display: "flex", flexDirection: "column", gap: 6, height: "100%" }}>
-              <span style={{ fontSize: 12, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.05em", fontWeight: 600 }}>
-                {label}
-              </span>
-              <strong style={{ 
-                fontSize: isErrorState ? 16 : 28, 
-                fontWeight: 700, 
-                letterSpacing: "-0.03em", 
-                lineHeight: 1.2, 
-                wordBreak: "break-word",
-                color: label === "Kết quả vận hành" ? "var(--accent-bright)" : (isErrorState ? "var(--muted)" : "var(--fg)")
-              }}>
+            <section key={label} className="panel report-stat-card">
+              <span className="stat-label">{label}</span>
+              <strong className={`stat-value ${isResult ? "accent" : ""} ${isErrorState ? "error-state" : ""}`}>
                 {value}
               </strong>
-              <small style={{ fontSize: 12, color: "var(--muted)", opacity: 0.7, marginTop: "auto", paddingTop: 8 }}>
-                {from} → {to}
-              </small>
             </section>
           );
         })}
       </div>
-      <p className="form-hint">
+
+      <p className="form-hint" style={{ marginTop: -12, marginBottom: 20 }}>
         Kết quả vận hành = doanh thu − giá vốn tại thời điểm bán − chi phí ghi
         nhận. Chưa trừ lương nếu chưa được ghi thành khoản chi.
       </p>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 340px), 1fr))", gap: 24, marginBottom: 24 }}>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 360px), 1fr))", gap: 20, marginBottom: 24 }}>
         <section className="panel" style={{ overflow: "hidden" }}>
           <div className="section-toolbar">
             <h2>Doanh thu theo ngày</h2>
           </div>
           {days.length ? (
             <div style={{ display: "flex", flexDirection: "column" }}>
-              {days.slice().reverse().map((d, index, arr) => {
+              {days.slice().reverse().map((d) => {
                 const pct = Math.max(2, (d.revenue / maxDailyRevenue) * 100);
                 const dayNum = d.day.slice(8, 10);
                 const monthNum = d.day.slice(5, 7);
                 return (
-                  <div
-                    key={d.day}
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "44px 1fr auto",
-                      alignItems: "center",
-                      gap: 14,
-                      padding: "11px 20px",
-                      borderBottom: index < arr.length - 1 ? "1px solid var(--border)" : "none",
-                    }}
-                  >
-                    {/* Date pill */}
-                    <div style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      background: "var(--raised)",
-                      borderRadius: 8,
-                      padding: "5px 4px",
-                      lineHeight: 1.2,
-                    }}>
-                      <span style={{ fontSize: 16, fontWeight: 700, color: "var(--fg)", fontVariantNumeric: "tabular-nums" }}>{dayNum}</span>
-                      <span style={{ fontSize: 10, color: "var(--muted)", fontWeight: 500 }}>/{monthNum}</span>
+                  <div key={d.day} className="report-daily-row">
+                    <div className="report-date-badge">
+                      <span className="day-num">{dayNum}</span>
+                      <span className="month-num">/{monthNum}</span>
                     </div>
 
-                    {/* Progress bar + count */}
-                    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
-                      <div style={{ height: 6, background: "var(--surface)", borderRadius: 4, overflow: "hidden" }}>
-                        <div style={{
-                          height: "100%",
-                          width: `${pct}%`,
-                          background: "linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 70%, #ff9060))",
-                          borderRadius: 4,
-                          transition: "width 500ms cubic-bezier(0.16, 1, 0.3, 1)",
-                        }} />
+                    <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div className="report-bar-track">
+                        <div className="report-bar-fill" style={{ width: `${pct}%` }} />
                       </div>
                       <span style={{ fontSize: 11, color: "var(--muted)", fontWeight: 500 }}>
                         {d.count} đơn
                       </span>
                     </div>
 
-                    {/* Revenue */}
-                    <div className="money" style={{ fontSize: 14, fontWeight: 650, color: "var(--fg)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                    <div className="money" style={{ fontSize: 14, fontWeight: 650, color: "var(--text)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                       {money(d.revenue)}
                     </div>
                   </div>
@@ -262,51 +215,42 @@ export default function Reports({ data }: { data: Snapshot }) {
               {top.slice(0, 10).map((p, i) => {
                 const maxTotal = Math.max(1, top[0].total);
                 const pct = Math.max(2, (p.total / maxTotal) * 100);
-                const medals = ["🥇", "🥈", "🥉"];
+                const rankClass = i === 0 ? "top-1" : i === 1 ? "top-2" : i === 2 ? "top-3" : "";
                 return (
                   <div
                     key={p.name}
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "24px 1fr auto",
+                      gridTemplateColumns: "32px 1fr auto",
                       alignItems: "center",
                       gap: 12,
-                      padding: "11px 20px",
+                      padding: "11px 18px",
                       borderBottom: i < Math.min(top.length, 10) - 1 ? "1px solid var(--border)" : "none",
                     }}
                   >
-                    {/* Rank */}
-                    <span style={{ fontSize: i < 3 ? 16 : 12, textAlign: "center", color: i < 3 ? "inherit" : "var(--muted)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-                      {i < 3 ? medals[i] : `${i + 1}`}
+                    <span className={`report-rank-badge ${rankClass}`}>
+                      #{String(i + 1).padStart(2, "0")}
                     </span>
 
-                    {/* Name + progress bar */}
                     <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
-                      <span style={{ fontSize: 13, fontWeight: 550, color: "var(--fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                      <span style={{ fontSize: 13, fontWeight: 550, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {p.name}
                       </span>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        <div style={{ flex: 1, height: 4, background: "var(--surface)", borderRadius: 3, overflow: "hidden" }}>
-                          <div style={{
-                            height: "100%",
-                            width: `${pct}%`,
-                            background: i === 0
-                              ? "linear-gradient(90deg, #f59e0b, #fbbf24)"
-                              : i === 1
-                                ? "linear-gradient(90deg, #94a3b8, #cbd5e1)"
-                                : i === 2
-                                  ? "linear-gradient(90deg, #b45309, #d97706)"
-                                  : "var(--accent)",
-                            borderRadius: 3,
-                            transition: "width 500ms cubic-bezier(0.16, 1, 0.3, 1)",
-                          }} />
+                        <div style={{ flex: 1 }} className="report-bar-track">
+                          <div
+                            className="report-bar-fill"
+                            style={{
+                              width: `${pct}%`,
+                              background: i < 3 ? "var(--accent)" : "var(--muted)",
+                            }}
+                          />
                         </div>
                         <span style={{ fontSize: 11, color: "var(--muted)", flexShrink: 0 }}>{p.quantity} cái</span>
                       </div>
                     </div>
 
-                    {/* Revenue */}
-                    <div className="money" style={{ fontSize: 13, fontWeight: 650, color: "var(--fg)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                    <div className="money" style={{ fontSize: 13, fontWeight: 650, color: "var(--text)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                       {money(p.total)}
                     </div>
                   </div>
@@ -319,16 +263,16 @@ export default function Reports({ data }: { data: Snapshot }) {
         </section>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 24, marginBottom: 24 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))", gap: 20, marginBottom: 24 }}>
         <section className="panel settings-form">
           <h2>Phương thức thanh toán</h2>
           <div className="summary-row">
             <span>Tiền mặt</span>
-            <strong>{money(orders.reduce((n, o) => n + o.cash, 0))}</strong>
+            <strong className="money">{money(orders.reduce((n, o) => n + o.cash, 0))}</strong>
           </div>
           <div className="summary-row">
             <span>Chuyển khoản</span>
-            <strong>{money(orders.reduce((n, o) => n + o.transfer, 0))}</strong>
+            <strong className="money">{money(orders.reduce((n, o) => n + o.transfer, 0))}</strong>
           </div>
         </section>
         <section className="panel">
@@ -346,29 +290,26 @@ export default function Reports({ data }: { data: Snapshot }) {
                     gridTemplateColumns: "1fr auto",
                     alignItems: "center",
                     gap: 12,
-                    padding: "11px 20px",
+                    padding: "11px 18px",
                     borderBottom: i < data.members.length - 1 ? "1px solid var(--border)" : "none",
                   }}
                 >
                   <div style={{ minWidth: 0, display: "flex", flexDirection: "column", gap: 5 }}>
                     <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
-                      <UserCircle size={13} style={{ color: "var(--muted)", flexShrink: 0 }} />
+                      <UserCircle size={14} style={{ color: "var(--muted)", flexShrink: 0 }} />
                       <span style={{ fontSize: 13, fontWeight: 550, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
                     </div>
                     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                      <div style={{ flex: 1, height: 4, background: "var(--surface)", borderRadius: 3, overflow: "hidden" }}>
-                        <div style={{
-                          height: "100%",
-                          width: `${pct}%`,
-                          background: "var(--accent)",
-                          borderRadius: 3,
-                          transition: "width 500ms cubic-bezier(0.16, 1, 0.3, 1)",
-                        }} />
+                      <div style={{ flex: 1 }} className="report-bar-track">
+                        <div
+                          className="report-bar-fill"
+                          style={{ width: `${pct}%` }}
+                        />
                       </div>
                       <span style={{ fontSize: 11, color: "var(--muted)", flexShrink: 0 }}>{memberOrders.length} đơn</span>
                     </div>
                   </div>
-                  <div className="money" style={{ fontSize: 14, fontWeight: 650, color: "var(--fg)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
+                  <div className="money" style={{ fontSize: 14, fontWeight: 650, color: "var(--text)", textAlign: "right", fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}>
                     {money(memberTotal)}
                   </div>
                 </div>

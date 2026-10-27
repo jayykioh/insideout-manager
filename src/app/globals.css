@@ -7,6 +7,7 @@
   --border: #2c2420;
   --border-soft: #1e1814;
   --text: #f5f0ea;
+  --fg: var(--text);
   --muted: #7a6e68;
   --sidebar: #080603;
 
@@ -28,10 +29,10 @@
   --sidebar-border: #2c2420;
   --sidebar-accent: rgba(192, 57, 43, 0.08);
 
-  /* Radius */
-  --radius: 2px;
-  --radius-sm: 0px;
-  --radius-lg: 4px;
+  /* Radius (Industrial Terminal per design.md) */
+  --radius: 6px;
+  --radius-sm: 4px;
+  --radius-lg: 8px;
 
   /* Custom Easings (Emil Design Eng) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -48,6 +49,7 @@
   --border: #ddd5cb;
   --border-soft: #ede6dd;
   --text: #1a1410;
+  --fg: var(--text);
   --muted: #7a6e65;
 
   /* Sidebar matches light theme for high contrast */
@@ -4287,3 +4289,289 @@ body:has(dialog[open]) {
     font-size: 13px;
   }
 }
+
+/* =========================================================================
+   REFINED INDUSTRIAL TERMINAL LAYOUTS (HALLMARK & UI-UX)
+   ========================================================================= */
+
+/* --- Modern Report Layout --- */
+.report-toolbar-modern {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+.report-date-inputs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.report-segmented-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 3px;
+}
+.report-segmented-control button {
+  background: transparent;
+  border: none;
+  color: var(--muted);
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 120ms var(--ease-out);
+}
+.report-segmented-control button.active {
+  background: var(--raised);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+.report-figures-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.report-stat-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  height: 100%;
+}
+.report-stat-card .stat-label {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+}
+.report-stat-card .stat-value {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  margin-top: auto;
+}
+.report-stat-card .stat-value.accent {
+  color: var(--accent-bright);
+}
+.report-stat-card .stat-value.error-state {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.report-stat-card .stat-hint {
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.8;
+  margin-top: 4px;
+}
+
+/* Daily Breakdown Row */
+.report-daily-row {
+  display: grid;
+  grid-template-columns: 48px 1fr auto;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.report-daily-row:last-child {
+  border-bottom: none;
+}
+.report-date-badge {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--raised);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  padding: 4px 6px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.report-date-badge .day-num {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+.report-date-badge .month-num {
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.report-bar-track {
+  height: 6px;
+  background: var(--raised);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.report-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--radius-sm);
+  transition: width 400ms var(--ease-out);
+}
+
+/* Precision Terminal Rank Badge (replaces emojis) */
+.report-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  background: var(--raised);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+.report-rank-badge.top-1 {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.35);
+}
+.report-rank-badge.top-2 {
+  background: rgba(148, 163, 184, 0.15);
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.35);
+}
+.report-rank-badge.top-3 {
+  background: rgba(217, 119, 6, 0.15);
+  color: #d97706;
+  border-color: rgba(217, 119, 6, 0.35);
+}
+
+/* --- Refined Orders Layout --- */
+.orders-month-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  margin: 24px 0 14px;
+}
+.orders-day-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin-bottom: 8px;
+  padding-left: 4px;
+}
+.order-card-row {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color 100ms var(--ease-out);
+  cursor: pointer;
+}
+.order-card-row:last-child {
+  border-bottom: none;
+}
+.order-card-row:hover {
+  background: var(--raised);
+}
+.order-number-mono {
+  font-family: inherit;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* --- Refined Profile Layout --- */
+.profile-panel-refined {
+  max-width: 680px;
+  margin: 0 auto;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 32px 28px;
+}
+.profile-header-card {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--border);
+}
+.profile-header-avatar {
+  width: 72px;
+  height: 72px;
+  border-radius: var(--radius);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  font-weight: 700;
+  color: #fff;
+  border: 2px solid var(--border);
+  flex-shrink: 0;
+}
+.profile-header-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.profile-header-info h2 {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 0;
+  color: var(--text);
+}
+.profile-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 24px 0;
+}
+@media (max-width: 540px) {
+  .profile-info-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.profile-actions-row {
+  display: flex;
+  gap: 12px;
+  margin-top: 24px;
+}
+.profile-actions-row button {
+  flex: 1;
+}
+
+/* --- Cart Terminal Polish --- */
+.cart-qr-code {
+  width: 100%;
+  max-width: 160px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  display: block;
+  margin: 0 auto;
+}
+.cart-spell-total {
+  text-align: right;
+  font-size: 11px;
+  color: var(--muted);
+  font-style: normal;
+  margin-bottom: 8px;
+  margin-top: 2px;
+  letter-spacing: 0.02em;
+}
+

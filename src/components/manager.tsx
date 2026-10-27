@@ -799,7 +799,7 @@ export default function Manager() {
             <img 
               src="/qr-code-transfer.jpg" 
               alt="QR Code" 
-              style={{ width: "100%", maxWidth: "160px", borderRadius: "8px", border: "1px solid var(--border)", cursor: "pointer", display: "block", margin: "0 auto" }}
+              className="cart-qr-code"
               onClick={() => setModal("qr")}
             />
             <p className="form-hint" style={{ marginTop: 8, fontSize: "11px" }}>
@@ -812,7 +812,7 @@ export default function Manager() {
           <strong>Tổng cộng</strong>
           <strong>{money(total)}</strong>
         </div>
-        <div style={{ textAlign: "right", fontSize: "12px", color: "var(--muted)", fontStyle: "italic", marginBottom: "8px", marginTop: "2px" }}>
+        <div className="cart-spell-total">
           ({readMoney(total)})
         </div>
         
@@ -1228,37 +1228,35 @@ export default function Manager() {
                         });
 
                         return Object.entries(grouped).map(([monthKey, days]) => (
-                          <div key={monthKey} className="month-group" style={{ marginBottom: 16 }}>
-                            <h2 style={{ fontSize: 22, fontWeight: 700, margin: "24px 0 16px", color: "var(--fg)", letterSpacing: "-0.01em" }}>
+                          <div key={monthKey} className="month-group" style={{ marginBottom: 20 }}>
+                            <h2 className="orders-month-title">
                               {monthKey}
                             </h2>
-                            <div style={{ display: "flex", flexDirection: "column", gap: 32 }}>
+                            <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
                               {Object.entries(days).map(([dayKey, ordersInDay]) => (
                                 <div key={dayKey} className="day-group">
-                                  <h4 style={{ margin: "0 0 10px 20px", fontSize: 13, color: "var(--muted)", textTransform: "uppercase", letterSpacing: "0.06em", fontWeight: 600 }}>
+                                  <h4 className="orders-day-label">
                                     {dayKey}
                                   </h4>
                                   <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-                                    {ordersInDay.map((o, index, arr) => (
+                                    {ordersInDay.map((o) => (
                                       <div 
-                                        className="clickable-card" 
+                                        className="order-card-row" 
                                         key={o.id} 
                                         onClick={() => setReceipt(o)}
                                         style={{ 
-                                          padding: "16px 20px", 
-                                          borderBottom: index < arr.length - 1 ? "1px solid var(--border)" : "none",
-                                          opacity: o.status === "cancelled" ? 0.55 : 1,
-                                          background: o.status === "cancelled" ? "rgba(0,0,0,0.02)" : "transparent"
+                                          opacity: o.status === "cancelled" ? 0.6 : 1,
+                                          background: o.status === "cancelled" ? "rgba(0,0,0,0.03)" : "transparent"
                                         }}
                                       >
                                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
                                           <div style={{ flex: 1, minWidth: 0 }}>
-                                            <h3 style={{ margin: "0 0 6px", fontSize: 16, fontWeight: 600, textDecoration: o.status === "cancelled" ? "line-through" : "none" }}>
-                                              <span style={{ color: "var(--muted)", fontWeight: 400, marginRight: 4, textDecoration: "none" }}>Đơn</span>
-                                              {o.number}
+                                            <h3 style={{ margin: "0 0 6px", fontSize: 15, fontWeight: 600, textDecoration: o.status === "cancelled" ? "line-through" : "none" }}>
+                                              <span style={{ color: "var(--muted)", fontWeight: 400, marginRight: 5, textDecoration: "none" }}>Đơn</span>
+                                              <span className="order-number-mono">{o.number}</span>
                                             </h3>
-                                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 13, color: "var(--muted)" }}>
-                                              <span style={{ fontWeight: 500, color: "var(--fg)" }}>
+                                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5, color: "var(--muted)" }}>
+                                              <span style={{ fontWeight: 500, color: "var(--text)" }}>
                                                 {new Date(o.created_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                                               </span>
                                               <span style={{ opacity: 0.4 }}>•</span>
@@ -1270,16 +1268,16 @@ export default function Manager() {
                                               </span>
                                             </div>
                                           </div>
-                                          <div style={{ display: "flex", alignItems: "center", gap: 16, flexShrink: 0 }}>
-                                            <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                                              <strong className="money" style={{ fontSize: 16, color: o.status === "cancelled" ? "var(--muted)" : "var(--accent-bright)", lineHeight: 1 }}>
+                                          <div style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
+                                            <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
+                                              <strong className="money" style={{ fontSize: 15, color: o.status === "cancelled" ? "var(--muted)" : "var(--accent-bright)", lineHeight: 1 }}>
                                                 {money(o.total)}
                                               </strong>
-                                              <span className={"badge " + (o.status === "cancelled" ? "danger" : "success")} style={{ fontSize: 11, padding: "3px 8px" }}>
+                                              <span className={"badge " + (o.status === "cancelled" ? "danger" : "success")} style={{ fontSize: 11, padding: "2px 7px" }}>
                                                 {o.status === "cancelled" ? "Đã hủy" : "Hoàn thành"}
                                               </span>
                                             </div>
-                                            <ChevronRight size={20} color="var(--muted)" style={{ opacity: 0.5 }} />
+                                            <ChevronRight size={18} color="var(--muted)" style={{ opacity: 0.7 }} />
                                           </div>
                                         </div>
                                       </div>
@@ -1664,16 +1662,25 @@ export default function Manager() {
                 />
               )}
               {path === "/profile" && (
-                <section className="panel" style={{ maxWidth: 500, margin: "0 auto", textAlign: "center", padding: "40px 20px" }}>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "12px", alignItems: "center" }}>
-                    <span className="avatar" style={{ background: data.user.color, width: 80, height: 80, fontSize: 32, margin: "0 auto" }}>
+                <section className="profile-panel-refined">
+                  <div className="profile-header-card">
+                    <div
+                      className="profile-header-avatar"
+                      style={{ background: data.user.color }}
+                    >
                       {data.user.name.split(" ").at(-1)?.[0]}
-                    </span>
-                    <h2 style={{ margin: 0 }}>{data.user.name}</h2>
-                    <span className="badge">{admin ? "Quản lý" : "Nhân viên"}</span>
+                    </div>
+                    <div className="profile-header-info">
+                      <h2>{data.user.name}</h2>
+                      <div>
+                        <span className="badge">
+                          {admin ? "Quản lý hệ thống" : "Nhân viên bán hàng"}
+                        </span>
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="form-grid" style={{ marginTop: 40, textAlign: "left", gridTemplateColumns: "1fr" }}>
+                  <div className="profile-info-grid">
                     <Field label="Tên hiển thị">
                       <input defaultValue={data.user.name} readOnly disabled />
                     </Field>
@@ -1722,11 +1729,11 @@ export default function Manager() {
                     </div>
                   )}
 
-                  <div style={{ display: "flex", gap: "10px", marginTop: "24px", flexWrap: "wrap" }}>
-                    <button className="secondary" style={{ flex: "1 1 140px" }} onClick={() => setModal("change-pin")}>
+                  <div className="profile-actions-row">
+                    <button className="secondary" onClick={() => setModal("change-pin")}>
                       Đổi mã PIN
                     </button>
-                    <button className="primary" style={{ flex: "1 1 140px", background: "var(--danger)", color: "white", borderColor: "var(--danger)" }} onClick={switchProfile}>
+                    <button className="danger-button" onClick={switchProfile}>
                       <LogOut size={16} style={{ marginRight: 6 }} /> Đăng xuất
                     </button>
                   </div>
