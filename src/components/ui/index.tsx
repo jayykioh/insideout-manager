@@ -68,10 +68,12 @@ export function Modal({
   title,
   children,
   close,
+  wide = false,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -87,7 +89,7 @@ export function Modal({
       onClick={(e) => {
         if (e.target === e.currentTarget) close();
       }}
-      className="modal"
+      className={"modal" + (wide ? " modal-wide" : "")}
     >
       <div className="modal-header">
         <h2>{title}</h2>

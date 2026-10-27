@@ -889,7 +889,11 @@ export default function Manager() {
                 <span>{n.label}</span>
               </Link>
             ))}
-          <button className="mobile-logout" onClick={() => router.push("/profile")}>
+          <button
+            className={`mobile-logout ${path === "/profile" ? "active" : ""}`}
+            onClick={() => router.push("/profile")}
+            aria-label="Tài khoản"
+          >
             <UserCircle size={20} strokeWidth={1.6} />
             <span>Tài khoản</span>
           </button>
@@ -907,6 +911,10 @@ export default function Manager() {
       </aside>
       <div className="workspace">
         <header className="topbar">
+          <div className="topbar-context">
+            <span className="terminal-badge">IO</span>
+            <span className="topbar-title">{title[0]}</span>
+          </div>
           <div className="top-actions">
             <button className="sync-button" onClick={() => setModal("queue")}>
               {online ? <CloudCheck size={16} /> : <CloudOff size={16} />}
@@ -1153,13 +1161,20 @@ export default function Manager() {
                     )}
                     {cartPanel}
                   </aside>
-                  {!mobileCart && (
+                  {!mobileCart && itemCount > 0 && (
                     <button
                       className="mobile-cart-toggle primary"
                       onClick={() => setMobileCart(true)}
+                      aria-label="Xem giỏ hàng"
                     >
-                      <ShoppingBag size={18} />
-                      {itemCount} sản phẩm <strong>{money(total)}</strong>
+                      <div className="cart-toggle-left">
+                        <span className="cart-toggle-badge">{itemCount}</span>
+                        <span className="cart-toggle-text">Giỏ hàng</span>
+                      </div>
+                      <div className="cart-toggle-right">
+                        <strong className="cart-toggle-total">{money(total)}</strong>
+                        <ChevronRight size={18} />
+                      </div>
                     </button>
                   )}
                 </div>
@@ -1733,14 +1748,8 @@ export default function Manager() {
           {notice}
         </div>
       )}
-      {notice && (
-        <div className="toast" role="status">
-          <Check size={17} />
-          {notice}
-        </div>
-      )}
       {receipt && (
-        <Modal title="Chi tiết đơn hàng" close={() => setReceipt(null)}>
+        <Modal title="Chi tiết đơn hàng" close={() => setReceipt(null)} wide>
           
           <div className="order-details">
             <div className="order-details-header">

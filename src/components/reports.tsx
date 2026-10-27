@@ -31,18 +31,28 @@ export default function Reports({ data }: { data: Snapshot }) {
         .reduce((n, o) => n + o.total, 0),
       count: orders.filter((o) => businessDay(o.created_at) === day).length,
     }));
+  const maxDailyRevenue = Math.max(1, ...days.map((day) => day.revenue));
+  const memberSales = data.members.map((member) => {
+    const memberOrders = orders.filter((order) => order.user_id === member.id);
+    return {
+      member,
+      orders: memberOrders,
+      total: memberOrders.reduce((sum, order) => sum + order.total, 0),
+    };
+  });
+  const maxMemberRevenue = Math.max(1, ...memberSales.map((member) => member.total));
+  const productSales = new Map<string, { quantity: number; total: number }>();
+  orders.forEach((order) =>
+    order.lines.forEach((line) => {
+      const current = productSales.get(line.product_id) ?? { quantity: 0, total: 0 };
+      current.quantity += line.quantity;
+      current.total += line.price * line.quantity;
+      productSales.set(line.product_id, current);
+    }),
+  );
   const top = data.products
-    .map((p) => ({
-      name: p.name,
-      quantity: orders
-        .flatMap((o) => o.lines)
-        .filter((l) => l.product_id === p.id)
-        .reduce((n, l) => n + l.quantity, 0),
-      total: orders
-        .flatMap((o) => o.lines)
-        .filter((l) => l.product_id === p.id)
-        .reduce((n, l) => n + l.price * l.quantity, 0),
-    }))
+    .map((p) => ({ name: p.name, ...productSales.get(p.id) }))
+    .map((product) => ({ ...product, quantity: product.quantity ?? 0, total: product.total ?? 0 }))
     .filter((p) => p.quantity)
     .sort((a, b) => b.total - a.total);
   const figures = [
@@ -185,8 +195,7 @@ export default function Reports({ data }: { data: Snapshot }) {
           {days.length ? (
             <div style={{ display: "flex", flexDirection: "column" }}>
               {days.slice().reverse().map((d, index, arr) => {
-                const maxRev = Math.max(1, ...days.map(x => x.revenue));
-                const pct = Math.max(2, (d.revenue / maxRev) * 100);
+                const pct = Math.max(2, (d.revenue / maxDailyRevenue) * 100);
                 const dayNum = d.day.slice(8, 10);
                 const monthNum = d.day.slice(5, 7);
                 return (
@@ -327,13 +336,8 @@ export default function Reports({ data }: { data: Snapshot }) {
             <h2>Doanh số nhân viên</h2>
           </div>
           <div style={{ display: "flex", flexDirection: "column" }}>
-            {data.members.map((m, i) => {
-              const memberOrders = orders.filter((o) => o.user_id === m.id);
-              const memberTotal = memberOrders.reduce((n, o) => n + o.total, 0);
-              const maxMemberTotal = Math.max(1, ...data.members.map(mm =>
-                orders.filter(o => o.user_id === mm.id).reduce((n, o) => n + o.total, 0)
-              ));
-              const pct = Math.max(2, (memberTotal / maxMemberTotal) * 100);
+            {memberSales.map(({ member: m, orders: memberOrders, total: memberTotal }, i) => {
+              const pct = Math.max(2, (memberTotal / maxMemberRevenue) * 100);
               return (
                 <div
                   key={m.id}
