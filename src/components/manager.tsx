@@ -1,12 +1,13 @@
 "use client";
 /* eslint-disable @next/next/no-img-element */
 import {
+  Suspense,
   useEffect,
   useState,
   useRef,
   type FormEvent,
 } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import { IconButton, Empty, Field, Modal, ProductArt } from "@/components/ui";
@@ -50,8 +51,13 @@ import {
   RefreshCw,
   Printer,
   AlertCircle,
+  Banknote,
+  Calendar,
+  ChevronDown,
+  QrCode,
   ShieldCheck,
   LockKeyhole,
+  XCircle,
 } from "lucide-react";
 import type {
   Snapshot,
@@ -61,7 +67,7 @@ import type {
   Member,
   Checkout,
 } from "@/lib/types";
-import { businessDay, date, expectedCash, money, payroll, readMoney } from "@/lib/domain";
+import { businessDay, date, expectedCash, money, payroll } from "@/lib/domain";
 import { SmartMoneyInput } from "./shared/smart-money-input";
 import {
   demoLogin,
@@ -132,6 +138,15 @@ const paymentNames: Record<Order["payment_method"], string> = {
   card: "Quẹt thẻ",
 };
 
+function OrdersDateSync({ onDate }: { onDate: (d: string | null) => void }) {
+  const searchParams = useSearchParams();
+  const dateParam = searchParams.get("date");
+  useEffect(() => {
+    onDate(dateParam);
+  }, [dateParam, onDate]);
+  return null;
+}
+
 export default function Manager() {
   const path = usePathname();
   const router = useRouter();
@@ -154,10 +169,17 @@ export default function Manager() {
   const [showNote, setShowNote] = useState(false);
   const [method, setMethod] = useState<"cash" | "transfer" | "card">("cash");
   const [receipt, setReceipt] = useState<Order | null>(null);
+  const [ordersDate, setOrdersDate] = useState<string | null>(null);
+  const [ordersStatus, setOrdersStatus] = useState<"all" | "completed" | "cancelled">("all");
+  const [editingCartPrice, setEditingCartPrice] = useState<{
+    product: Product;
+    value: string;
+  } | null>(null);
   const [editPayment, setEditPayment] = useState<Order | null>(null);
   const [editCash, setEditCash] = useState("");
   const [editTransfer, setEditTransfer] = useState("");
   const [editCard, setEditCard] = useState("");
+  const [paymentEditError, setPaymentEditError] = useState("");
   const [cancelingOrder, setCancelingOrder] = useState<Order | null>(null);
   const [modal, setModal] = useState<
     | "product"
@@ -251,7 +273,7 @@ export default function Manager() {
     window.addEventListener("offline", update);
     if ("serviceWorker" in navigator) {
       if (process.env.NODE_ENV === "production") {
-        navigator.serviceWorker.register("/sw.js").catch(() => {});
+        navigator.serviceWorker.register("/sw.js").catch(() => { });
       } else {
         navigator.serviceWorker
           .getRegistrations()
@@ -269,7 +291,7 @@ export default function Manager() {
                 ),
               ),
           )
-          .catch(() => {});
+          .catch(() => { });
       }
     }
     return () => {
@@ -309,14 +331,14 @@ export default function Manager() {
         const prevCount = queueRef.current.length;
         snapshot()
           .then(setData)
-          .catch(() => {});
+          .catch(() => { });
         pending()
           .then((q) => {
             setQueue(q);
             const synced = prevCount - q.length;
             if (synced > 0) notifySync(synced);
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     };
     navigator.serviceWorker?.addEventListener("message", synced);
@@ -349,20 +371,20 @@ export default function Manager() {
       if (command.type === "close_shift") {
         const shiftSales = data
           ? data.orders
-              .filter((o) => o.status === "completed" && o.shift_id === (command.payload as {id?: string}).id)
-              .reduce((s, o) => s + o.total, 0)
+            .filter((o) => o.status === "completed" && o.shift_id === (command.payload as { id?: string }).id)
+            .reduce((s, o) => s + o.total, 0)
           : 0;
         notifyShiftClose(money(shiftSales));
       }
       if (command.type === "expense") {
         notifyExpense(
-          String((command.payload as {note?: string}).note ?? ""),
-          money(Number((command.payload as {amount?: number}).amount ?? 0)),
+          String((command.payload as { note?: string }).note ?? ""),
+          money(Number((command.payload as { amount?: number }).amount ?? 0)),
         );
       }
       if (command.type === "cancel") {
-        const orderId = String((command.payload as {id?: string}).id ?? "");
-        const reason = String((command.payload as {reason?: string}).reason ?? "");
+        const orderId = String((command.payload as { id?: string }).id ?? "");
+        const reason = String((command.payload as { reason?: string }).reason ?? "");
         setData((prev) => {
           if (!prev) return prev;
           return {
@@ -389,7 +411,7 @@ export default function Manager() {
     document.documentElement.dataset.theme = next;
     if (data) {
       localStorage.setItem("io-theme-" + data.user.id, next);
-      execute({ type: "preference", payload: { theme: next } }).catch(() => {});
+      execute({ type: "preference", payload: { theme: next } }).catch(() => { });
     }
   }
   async function switchProfile() {
@@ -416,8 +438,8 @@ export default function Manager() {
   const current = admin
     ? undefined
     : data.shifts.find(
-        (s) => s.user_id === data.user.id && s.status === "open",
-      );
+      (s) => s.user_id === data.user.id && s.status === "open",
+    );
   const isProducts = ["/admin/products", "/admin/inventory"].includes(path);
   const isShift = ["/shift", "/attendance"].includes(path);
   const title = titles[path] || [
@@ -449,13 +471,37 @@ export default function Manager() {
   const today = businessDay(new Date().toISOString());
   const sales = data.orders.filter((o) => o.status === "completed");
   const todaySales = sales.filter((o) => businessDay(o.created_at) === today);
-  const changeQty = (id: string, delta: number) =>
+  const removeCartLine = (id: string) => {
     setCart((old) => {
-      const n = { ...old };
-      n[id] = Math.max(0, (n[id] || 0) + delta);
-      if (!n[id]) delete n[id];
-      return n;
+      const next = { ...old };
+      delete next[id];
+      return next;
     });
+    setCustomPrices((old) => {
+      const next = { ...old };
+      delete next[id];
+      return next;
+    });
+    if (lines.length === 1) {
+      setDiscount("");
+      setNote("");
+      setShowNote(false);
+      setMethod("cash");
+      setMobileCart(false);
+    }
+  };
+  const changeQty = (id: string, delta: number) => {
+    if (delta < 0 && cart[id] === 1) {
+      removeCartLine(id);
+      return;
+    }
+    setCart((old) => {
+      const next = { ...old };
+      next[id] = Math.max(0, (next[id] || 0) + delta);
+      if (!next[id]) delete next[id];
+      return next;
+    });
+  };
   async function checkout() {
     if (!current && !admin) return;
     setBusy(true);
@@ -464,7 +510,7 @@ export default function Manager() {
     const cashAmount = method === "cash" ? total : 0;
     const transferAmount = method === "transfer" ? total : 0;
     const cardVal = method === "card" ? total : 0;
-    
+
     const payload: Checkout = {
       id,
       shift_id: current?.id,
@@ -522,6 +568,8 @@ export default function Manager() {
         })),
       };
 
+      const delivered = await submitCheckout(data!, payload);
+      orderData.sync = delivered ? undefined : "pending";
       setData((prev) => {
         if (!prev) return prev;
         const newProducts = prev.products.map((p) => {
@@ -531,39 +579,23 @@ export default function Manager() {
         });
         return { ...prev, orders: [orderData, ...prev.orders], products: newProducts };
       });
-      setReceipt(orderData);
+      setReceipt(null);
       setCart({});
       setCustomPrices({});
       setDiscount("");
       setNote("");
+      setShowNote(false);
       setMethod("cash");
       setMobileCart(false);
-
-      submitCheckout(data!, payload)
-        .then((delivered) => {
-          if (!delivered) {
-            pending().then(setQueue);
-            setNotice("Đơn đã lưu trên thiết bị, chờ đồng bộ.");
-            notifyCheckout(money(total), paymentNames[payload.payment_method]);
-          } else {
-            setData((prev) => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                orders: prev.orders.map((o) =>
-                  o.id === id ? { ...o, sync: undefined } : o
-                ),
-              };
-            });
-            setReceipt((prev) =>
-              prev?.id === id ? { ...prev, sync: undefined } : prev
-            );
-            setNotice("Thanh toán thành công.");
-            notifyCheckout(money(total), paymentNames[payload.payment_method]);
-            reload().catch(console.error);
-          }
-        })
-        .catch(console.error);
+      setSearch("");
+      setOrdersStatus("all");
+      const orderDay = businessDay(payload.occurred_at);
+      setOrdersDate(orderDay);
+      setNotice(delivered ? "Thanh toán thành công." : "Đơn đã lưu trên thiết bị, chờ đồng bộ.");
+      notifyCheckout(money(total), paymentNames[payload.payment_method]);
+      router.push(`/orders?date=${orderDay}`);
+      if (delivered) reload().catch(console.error);
+      else pending().then(setQueue).catch(console.error);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -651,27 +683,11 @@ export default function Manager() {
     <>
       <div className="cart-heading">
         <div>
-          <h2 style={{ fontSize: "16px", fontWeight: 600 }}>
-            Đơn hàng mới
-          </h2>
-          <span style={{ fontSize: "12px", marginTop: "2px", display: "block" }}>{itemCount} sản phẩm đang chọn</span>
+          <h2>Đơn hàng mới</h2>
+          <span>{itemCount} sản phẩm đang chọn</span>
         </div>
-        <IconButton
-          label="Xóa giỏ hàng"
-          onClick={() => {
-            if (!itemCount) return;
-            setDialog({
-              title: "Xóa giỏ hàng",
-              message: "Bạn có chắc chắn muốn xóa toàn bộ sản phẩm trong giỏ hàng?",
-              actionLabel: "Xóa",
-              action: () => { setCart({}); setCustomPrices({}); }
-            });
-          }}
-        >
-          <Trash2 size={18} />
-        </IconButton>
       </div>
-      <div className="cart-lines">
+      <div className="cart-lines custom-scroll">
         {lines.length ? (
           lines.map(({ product: p, quantity, price }) => (
             <div className="cart-line" key={p.id}>
@@ -681,6 +697,7 @@ export default function Manager() {
                 <span>{p.variant}</span>
                 <div className="quantity">
                   <button
+                    type="button"
                     aria-label={"Giảm " + p.name}
                     onClick={() => changeQty(p.id, -1)}
                   >
@@ -688,6 +705,7 @@ export default function Manager() {
                   </button>
                   <b>{quantity}</b>
                   <button
+                    type="button"
                     aria-label={"Tăng " + p.name}
                     onClick={() => changeQty(p.id, 1)}
                   >
@@ -695,27 +713,32 @@ export default function Manager() {
                   </button>
                 </div>
               </div>
-              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "6px" }}>
-                <span className="money" style={{ fontSize: "12px", fontWeight: 500, whiteSpace: "nowrap" }}>
+              <div className="cart-line-price-col">
+                <span className="money cart-line-subtotal">
                   {money(price * quantity)}
                 </span>
-                {admin && (
-                  <button
-                    className="text-button"
-                    style={{ fontSize: "11px", color: "var(--muted)", padding: "2px 0" }}
-                    onClick={() => {
-                      const val = window.prompt(`Sửa giá cho ${p.name}:`, String(price));
-                      if (val !== null) {
-                        const parsed = parseInt(val.replace(/\D/g, ""), 10);
-                        if (!isNaN(parsed) && parsed >= 0) {
-                          setCustomPrices(old => ({ ...old, [p.id]: parsed }));
-                        }
+                <div className="cart-line-utilities">
+                  {admin && (
+                    <button
+                      type="button"
+                      className="cart-edit-price-btn"
+                      onClick={() =>
+                        setEditingCartPrice({ product: p, value: String(price) })
                       }
-                    }}
+                    >
+                      <Pencil size={11} />
+                      <span>{customPrices[p.id] !== undefined ? "Đã sửa" : "Sửa giá"}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="cart-remove-item"
+                    aria-label={`Xóa ${p.name} khỏi đơn`}
+                    onClick={() => removeCartLine(p.id)}
                   >
-                    <Pencil size={11} style={{ marginRight: 4 }} /> Sửa giá
+                    <Trash2 size={15} />
                   </button>
-                )}
+                </div>
               </div>
             </div>
           ))
@@ -727,29 +750,29 @@ export default function Manager() {
         )}
       </div>
       <div className="cart-bottom">
-        <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-          <div className="summary-row" style={{ color: "var(--muted)", fontSize: "12px" }}>
-            <span>Tạm tính</span>
-            <span style={{ fontWeight: 700, color: "var(--text)", fontSize: "14px" }}>{money(subtotal)}</span>
+        {discountVal > 0 && (
+          <div className="cart-summary-compact">
+            <div className="cart-summary-pair">
+              <span>Tạm tính</span>
+              <strong className="money">{money(subtotal)}</strong>
+            </div>
           </div>
-          <div className="summary-row" style={{ color: "var(--muted)", fontSize: "12px" }}>
-            <span>Số lượng</span>
-            <span style={{ fontWeight: 600, color: "var(--text)" }}>{itemCount} sản phẩm</span>
-          </div>
-        </div>
-        
+        )}
+
         <div className="cart-fields">
-          <Field label="Giảm giá (₫)">
+          <div className="field">
+            <label htmlFor="pos-discount">Giảm giá (₫)</label>
             <SmartMoneyInput
+              id="pos-discount"
               type="number"
               min="0"
               max={subtotal}
+              maxAmount={subtotal}
               value={discount}
               onValueChange={setDiscount}
-              placeholder="Nhập số tiền giảm..."
-              style={{ fontSize: "14px" }}
+              placeholder="0 ₫"
             />
-          </Field>
+          </div>
           {showNote || note ? (
             <Field label="Ghi chú">
               <input
@@ -758,82 +781,89 @@ export default function Manager() {
                 value={note}
                 maxLength={500}
                 onChange={(e) => setNote(e.target.value)}
-                style={{ fontSize: "14px" }}
                 autoFocus={!note}
               />
             </Field>
           ) : (
-            <button 
-              className="text-button" 
-              style={{ fontSize: "12px", padding: 0, justifyContent: "flex-start", color: "var(--muted)" }}
+            <button
+              type="button"
+              className="cart-note-trigger"
               onClick={() => setShowNote(true)}
             >
-              + Thêm ghi chú
+              <Plus size={13} />
+              <span>Thêm ghi chú đơn hàng</span>
             </button>
           )}
         </div>
 
-        <div className="payment-methods cart-payment-methods">
+        <div className="payment-methods cart-payment-methods" role="radiogroup" aria-label="Phương thức thanh toán">
           {[
-            ["cash", "Tiền mặt"],
-            ["transfer", "Chuyển khoản"],
-            ["card", "Quẹt thẻ"],
-          ].map(([v, l]) => (
+            { id: "cash" as const, label: "Tiền mặt", icon: Banknote },
+            { id: "transfer" as const, label: "Chuyển khoản", icon: QrCode },
+            { id: "card" as const, label: "Quẹt thẻ", icon: CreditCard },
+          ].map(({ id, label, icon: Icon }) => (
             <button
-              key={v}
-              className={method === v ? "selected" : ""}
-              style={{ padding: "6px 4px", fontSize: "11px", gap: "2px" }}
+              type="button"
+              key={id}
+              role="radio"
+              aria-checked={method === id}
+              className={method === id ? "selected" : ""}
               onClick={() => {
-                setMethod(v as "cash" | "transfer" | "card");
-                if (v === "transfer") setModal("qr");
+                setMethod(id);
+                if (id === "transfer") setModal("qr");
               }}
             >
-              <CreditCard size={14} style={{ marginBottom: "2px" }} />
-              {l}
+              <Icon size={15} />
+              <span>{label}</span>
             </button>
           ))}
         </div>
 
         {method === "transfer" && (
-          <div style={{ textAlign: "center", marginBottom: 12 }}>
-            <img 
-              src="/qr-code-transfer.jpg" 
-              alt="QR Code" 
-              className="cart-qr-code"
-              onClick={() => setModal("qr")}
+          <button
+            type="button"
+            className="cart-qr-banner"
+            onClick={() => setModal("qr")}
+          >
+            <img
+              src="/qr-code-transfer.jpg"
+              alt="QR Chuyển khoản"
+              className="cart-qr-thumb"
             />
-            <p className="form-hint" style={{ marginTop: 8, fontSize: "11px" }}>
-              Kiểm tra tiền đã vào tài khoản trước khi xác nhận.
-            </p>
-          </div>
+            <div className="cart-qr-meta">
+              <strong>Mã QR chuyển khoản</strong>
+              <span>Nhấn để phóng to &amp; kiểm tra giao dịch</span>
+            </div>
+            <ArrowUpRight size={15} />
+          </button>
         )}
 
-        <div className="total-row" style={{ fontSize: "16px", marginTop: "4px", marginBottom: "0" }}>
-          <strong>Tổng cộng</strong>
-          <strong>{money(total)}</strong>
+        <div className="cart-total-block">
+          <div className="total-row">
+            <strong>Tổng cộng</strong>
+            <strong>{money(total)}</strong>
+          </div>
         </div>
-        <div className="cart-spell-total">
-          ({readMoney(total)})
-        </div>
-        
+
         {error && (
-          <p role="alert" className="form-error" style={{ marginBottom: 12 }}>
+          <p role="alert" className="form-error">
             {error}
           </p>
         )}
 
-        <div style={{ display: "flex", gap: "10px", marginTop: "8px" }}>
-          <button 
-            className="secondary" 
-            style={{ flex: 1, padding: "10px 12px", fontSize: "13px", fontWeight: 500, justifyContent: "center" }} 
+        <div className="cart-action-bar">
+          <button
+            type="button"
+            className="secondary cart-print-btn"
             onClick={() => window.print()}
             disabled={!itemCount}
           >
-            <Printer size={16} style={{ marginRight: 6 }} /> In bill
+            <Printer size={16} />
+            <span>In bill</span>
           </button>
           <button
-            className="primary checkout-button"
-            style={{ flex: 1.5, padding: "10px 12px", fontSize: "13px", fontWeight: 500, justifyContent: "center" }}
+            type="button"
+            className="primary cart-checkout-btn"
             disabled={!itemCount || busy}
             data-state={busy ? "loading" : undefined}
             onClick={() => {
@@ -844,19 +874,18 @@ export default function Manager() {
               checkout();
             }}
           >
-            Thanh toán
+            <span>{busy ? "Đang lưu đơn…" : "Thanh toán"}</span>
+            <ChevronRight size={16} />
           </button>
         </div>
-        
-        <p className="secure-note" style={{ marginTop: 16, fontSize: "11px", color: "var(--muted)" }}>
-          <ShieldCheck size={14} style={{ marginRight: 4 }} />
-          Giao dịch được ghi nhận an toàn
-        </p>
       </div>
     </>
   );
   return (
     <div className="app-shell">
+      <Suspense fallback={null}>
+        <OrdersDateSync onDate={setOrdersDate} />
+      </Suspense>
       <a className="skip-link" href="#main">
         Đến nội dung
       </a>
@@ -935,7 +964,7 @@ export default function Manager() {
               </button>
             )}
             {notifPerm === "granted" && (
-              <IconButton label="Thông báo đã bật" onClick={() => {}}>
+              <IconButton label="Thông báo đã bật" onClick={() => { }}>
                 <Bell size={18} style={{ color: "var(--success)" }} />
               </IconButton>
             )}
@@ -968,13 +997,52 @@ export default function Manager() {
             </div>
             {path === "/pos" ? (
               <div className="sales-today">
-                <span>Doanh thu hôm nay</span>
-                <strong>
-                  <NumberFlow value={todaySales.reduce((s, o) => s + o.total, 0)} locales="vi-VN" format={{ style: 'currency', currency: 'VND', maximumFractionDigits: 0 }} />
-                </strong>
-                <small>
-                  <NumberFlow value={todaySales.length} /> đơn hoàn thành <ArrowUpRight size={13} />
-                </small>
+                <div className="sales-today-metric">
+                  <span>Doanh thu hôm nay</span>
+                  <strong>
+                    <NumberFlow
+                      value={todaySales.reduce((s, o) => s + o.total, 0)}
+                      locales="vi-VN"
+                      format={{ style: "currency", currency: "VND", maximumFractionDigits: 0 }}
+                    />
+                  </strong>
+                </div>
+                <Link
+                  href={`/orders?date=${today}`}
+                  className="sales-today-link"
+                  title="Xem đơn hàng hôm nay"
+                >
+                  <span>
+                    <NumberFlow value={todaySales.length} /> đơn hoàn thành
+                  </span>
+                  <ArrowUpRight size={13} />
+                </Link>
+              </div>
+            ) : path === "/orders" ? (
+              <div className="sales-today">
+                <div className="sales-today-metric">
+                  <span>
+                    {ordersDate && ordersDate !== today
+                      ? `Doanh thu ${ordersDate.split("-").reverse().join("/")}`
+                      : "Doanh thu hôm nay"}
+                  </span>
+                  <strong>
+                    <NumberFlow
+                      value={sales
+                        .filter(
+                          (o) =>
+                            businessDay(o.created_at) === (ordersDate || today),
+                        )
+                        .reduce((s, o) => s + o.total, 0)}
+                      locales="vi-VN"
+                      format={{ style: "currency", currency: "VND", maximumFractionDigits: 0 }}
+                    />
+                  </strong>
+                </div>
+                <Link href="/pos" className="sales-today-link">
+                  <span>Bán hàng mới</span>
+                  <ArrowUpRight size={13} />
+                </Link>
               </div>
             ) : isProducts ? (
               <button
@@ -1015,9 +1083,9 @@ export default function Manager() {
             </div>
           )}
           {!admin &&
-          (path.startsWith("/admin") ||
-            path === "/reports" ||
-            path === "/finance") ? (
+            (path.startsWith("/admin") ||
+              path === "/reports" ||
+              path === "/finance") ? (
             <Empty
               title="Khu vực dành cho quản lý"
               detail="Chọn tài khoản quản lý để tiếp tục."
@@ -1041,7 +1109,18 @@ export default function Manager() {
                           value={search}
                           onChange={(e) => setSearch(e.target.value)}
                         />
-                        <kbd>/</kbd>
+                        {search ? (
+                          <button
+                            type="button"
+                            className="search-clear"
+                            aria-label="Xóa từ khóa"
+                            onClick={() => setSearch("")}
+                          >
+                            <X size={14} />
+                          </button>
+                        ) : (
+                          <kbd>/</kbd>
+                        )}
                       </label>
                       <IconButton
                         label="Xóa bộ lọc"
@@ -1080,8 +1159,11 @@ export default function Manager() {
                     <div className="product-grid">
                       {selected.map((p) => (
                         <button
+                          type="button"
                           disabled={p.stock <= 0}
-                          className="product-card"
+                          className={
+                            "product-card" + (cart[p.id] ? " in-cart-card" : "")
+                          }
                           key={p.id}
                           onClick={() => {
                             if ((cart[p.id] || 0) >= p.stock) {
@@ -1141,9 +1223,6 @@ export default function Manager() {
                         }
                       />
                     )}
-                    <div className="catalog-footer">
-                      <span>inside out © {new Date().getFullYear()}</span>
-                    </div>
                   </section>
                   <aside
                     className={
@@ -1156,7 +1235,7 @@ export default function Manager() {
                         onClick={() => setMobileCart(false)}
                       >
                         <ArrowLeft size={16} />
-                        Tiếp tục chọn sản phẩm
+                        Chọn tiếp sản phẩm
                       </button>
                     )}
                     {cartPanel}
@@ -1180,118 +1259,313 @@ export default function Manager() {
                 </div>
               )}
               {path === "/orders" && (
-                <section className="panel">
-                  <div className="section-toolbar">
-                    <h2>
-                      Lịch sử giao dịch{" "}
-                      <span className="count">{data.orders.length}</span>
-                    </h2>
-                    <label className="search compact">
-                      <Search size={16} />
-                      <input
-                        aria-label="Tìm đơn hàng"
-                        placeholder="Tìm mã đơn…"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                      />
-                    </label>
-                  </div>
-                  {!data.orders.length ? (
-                    <Empty
-                      title="Chưa có đơn hàng"
-                      detail="Đơn hàng hoàn thành sẽ được hiển thị tại đây."
-                      action={
-                        <Link className="primary" href="/pos">
-                          Tạo đơn đầu tiên
-                        </Link>
-                      }
-                    />
-                  ) : (
-                    <div className="panel-group" style={{ gap: 24 }}>
-                      {(() => {
-                        const filtered = data.orders.filter((o) =>
-                          o.number.toLowerCase().includes(search.toLowerCase()),
-                        );
-                        
-                        // Group by Month -> Day
-                        type OrderList = typeof data.orders;
-                        const grouped: Record<string, Record<string, OrderList>> = {};
-                        
-                        filtered.forEach((o) => {
-                          const d = new Date(o.created_at);
-                          const monthKey = `Tháng ${d.getMonth() + 1}/${d.getFullYear()}`;
-                          const dayKey = `Ngày ${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1).toString().padStart(2, '0')}`;
-                          
-                          if (!grouped[monthKey]) grouped[monthKey] = {};
-                          if (!grouped[monthKey][dayKey]) grouped[monthKey][dayKey] = [];
-                          grouped[monthKey][dayKey].push(o);
-                        });
+                <div className="orders-shell">
+                  <section className="panel orders-toolbar-card">
+                    <div className="section-toolbar orders-toolbar">
+                      <div className="orders-toolbar-title">
+                        <h2>
+                          Lịch sử giao dịch{" "}
+                          <span className="count">{data.orders.length}</span>
+                        </h2>
+                      </div>
+                      <label className="search compact">
+                        <Search size={16} />
+                        <input
+                          aria-label="Tìm đơn hàng"
+                          placeholder="Tìm mã đơn, sản phẩm, nhân viên…"
+                          value={search}
+                          onChange={(e) => setSearch(e.target.value)}
+                        />
+                        {search && (
+                          <button
+                            type="button"
+                            className="search-clear"
+                            aria-label="Xóa tìm kiếm"
+                            onClick={() => setSearch("")}
+                          >
+                            <X size={14} />
+                          </button>
+                        )}
+                      </label>
+                    </div>
+                    <div className="orders-filter-bar">
+                      <div className="orders-segmented" role="group" aria-label="Lọc theo ngày">
+                        <button
+                          type="button"
+                          className={ordersDate === today ? "active" : ""}
+                          onClick={() => router.push(`/orders?date=${today}`)}
+                        >
+                          <Calendar size={13} />
+                          <span>Hôm nay</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={!ordersDate ? "active" : ""}
+                          onClick={() => router.push("/orders")}
+                        >
+                          <span>Tất cả ngày</span>
+                        </button>
+                        {ordersDate && ordersDate !== today && (
+                          <button
+                            type="button"
+                            className="active"
+                            onClick={() => router.push("/orders")}
+                            title="Bỏ lọc ngày"
+                          >
+                            <span>
+                              {ordersDate.split("-").reverse().join("/")}
+                            </span>
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="orders-segmented" role="group" aria-label="Lọc theo trạng thái">
+                        {[
+                          { id: "all" as const, label: "Tất cả" },
+                          { id: "completed" as const, label: "Hoàn thành" },
+                          { id: "cancelled" as const, label: "Đã hủy" },
+                        ].map((s) => (
+                          <button
+                            type="button"
+                            key={s.id}
+                            className={ordersStatus === s.id ? "active" : ""}
+                            onClick={() => setOrdersStatus(s.id)}
+                          >
+                            <span>{s.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </section>
 
-                        return Object.entries(grouped).map(([monthKey, days]) => (
-                          <div key={monthKey} className="month-group" style={{ marginBottom: 20 }}>
-                            <h2 className="orders-month-title">
-                              {monthKey}
-                            </h2>
-                            <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-                              {Object.entries(days).map(([dayKey, ordersInDay]) => (
-                                <div key={dayKey} className="day-group">
-                                  <h4 className="orders-day-label">
-                                    {dayKey}
-                                  </h4>
-                                  <div className="panel" style={{ padding: 0, overflow: "hidden" }}>
-                                    {ordersInDay.map((o) => (
-                                      <div 
-                                        className="order-card-row" 
-                                        key={o.id} 
-                                        onClick={() => setReceipt(o)}
-                                        style={{ 
-                                          opacity: o.status === "cancelled" ? 0.6 : 1,
-                                          background: o.status === "cancelled" ? "rgba(0,0,0,0.03)" : "transparent"
-                                        }}
-                                      >
-                                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
-                                          <div style={{ flex: 1, minWidth: 0 }}>
-                                            <h3 style={{ margin: "0 0 6px", fontSize: 15, fontWeight: 600, textDecoration: o.status === "cancelled" ? "line-through" : "none" }}>
-                                              <span style={{ color: "var(--muted)", fontWeight: 400, marginRight: 5, textDecoration: "none" }}>Đơn</span>
-                                              <span className="order-number-mono">{o.number}</span>
-                                            </h3>
-                                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", fontSize: 12.5, color: "var(--muted)" }}>
-                                              <span style={{ fontWeight: 500, color: "var(--text)" }}>
-                                                {new Date(o.created_at).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
-                                              </span>
-                                              <span style={{ opacity: 0.4 }}>•</span>
-                                              <span>{paymentNames[o.payment_method]}</span>
-                                              <span style={{ opacity: 0.4 }}>•</span>
-                                              <span style={{ display: "flex", alignItems: "center", gap: 4 }}>
-                                                <UserCircle size={14} style={{ opacity: 0.8 }} />
-                                                {data.members.find((m) => m.id === o.user_id)?.name || "N/A"}
-                                              </span>
-                                            </div>
-                                          </div>
-                                          <div style={{ display: "flex", alignItems: "center", gap: 14, flexShrink: 0 }}>
-                                            <div style={{ textAlign: "right", display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 5 }}>
-                                              <strong className="money" style={{ fontSize: 15, color: o.status === "cancelled" ? "var(--muted)" : "var(--accent-bright)", lineHeight: 1 }}>
-                                                {money(o.total)}
-                                              </strong>
-                                              <span className={"badge " + (o.status === "cancelled" ? "danger" : "success")} style={{ fontSize: 11, padding: "2px 7px" }}>
-                                                {o.status === "cancelled" ? "Đã hủy" : "Hoàn thành"}
-                                              </span>
-                                            </div>
-                                            <ChevronRight size={18} color="var(--muted)" style={{ opacity: 0.7 }} />
-                                          </div>
-                                        </div>
+                  {(() => {
+                    const q = search.trim().toLowerCase();
+                    const filtered = data.orders.filter((o) => {
+                      if (ordersDate && businessDay(o.created_at) !== ordersDate) {
+                        return false;
+                      }
+                      if (ordersStatus !== "all" && o.status !== ordersStatus) {
+                        return false;
+                      }
+                      if (!q) return true;
+                      const sellerName =
+                        data.members.find((m) => m.id === o.user_id)?.name || "";
+                      const itemNames = o.lines.map((l) => l.name).join(" ");
+                      return (
+                        o.number +
+                        " " +
+                        sellerName +
+                        " " +
+                        (o.note || "") +
+                        " " +
+                        itemNames
+                      )
+                        .toLowerCase()
+                        .includes(q);
+                    });
+
+                    if (!data.orders.length) {
+                      return (
+                        <section className="panel">
+                          <Empty
+                            title="Chưa có đơn hàng"
+                            detail="Đơn hàng hoàn thành sẽ được hiển thị tại đây."
+                            action={
+                              <Link className="primary" href="/pos">
+                                Tạo đơn đầu tiên
+                              </Link>
+                            }
+                          />
+                        </section>
+                      );
+                    }
+
+                    if (!filtered.length) {
+                      return (
+                        <section className="panel">
+                          <Empty
+                            title={
+                              ordersDate === today
+                                ? "Hôm nay chưa có đơn hàng nào"
+                                : "Không tìm thấy đơn hàng phù hợp"
+                            }
+                            detail={
+                              ordersDate
+                                ? "Thử xem tất cả ngày hoặc tạo đơn bán hàng mới."
+                                : "Thử từ khóa hoặc bộ lọc trạng thái khác."
+                            }
+                            action={
+                              <div className="orders-empty-actions">
+                                {ordersDate && (
+                                  <button
+                                    type="button"
+                                    className="secondary"
+                                    onClick={() => router.push("/orders")}
+                                  >
+                                    Xem tất cả ngày
+                                  </button>
+                                )}
+                                <Link className="primary" href="/pos">
+                                  Tạo đơn mới
+                                </Link>
+                              </div>
+                            }
+                          />
+                        </section>
+                      );
+                    }
+
+                    // Group by Month -> ISO businessDay
+                    type OrderList = typeof data.orders;
+                    const grouped: Record<string, Record<string, OrderList>> = {};
+                    filtered.forEach((o) => {
+                      const isoDay = businessDay(o.created_at);
+                      const [year, month] = isoDay.split("-");
+                      const monthKey = `Tháng ${Number(month)}/${year}`;
+                      if (!grouped[monthKey]) grouped[monthKey] = {};
+                      if (!grouped[monthKey][isoDay]) grouped[monthKey][isoDay] = [];
+                      grouped[monthKey][isoDay].push(o);
+                    });
+
+                    return (
+                      <div className="orders-timeline">
+                        {Object.entries(grouped).map(([monthKey, days]) => (
+                          <div key={monthKey} className="month-group">
+                            {!ordersDate && (
+                              <h2 className="orders-month-title">{monthKey}</h2>
+                            )}
+                            <div className="orders-days-stack">
+                              {Object.entries(days).map(([isoDay, ordersInDay]) => {
+                                const [, m, d] = isoDay.split("-");
+                                const dayLabel =
+                                  isoDay === today
+                                    ? `Hôm nay · ${d}/${m}`
+                                    : `Ngày ${d}/${m}/${isoDay.slice(0, 4)}`;
+                                const completedInDay = sales.filter(
+                                  (o) => businessDay(o.created_at) === isoDay,
+                                );
+                                const dayRevenue = completedInDay.reduce(
+                                  (sum, o) => sum + o.total,
+                                  0,
+                                );
+
+                                return (
+                                  <div key={isoDay} className="day-group">
+                                    <div className="orders-day-header">
+                                      <div className="orders-day-heading">
+                                        <h4 className="orders-day-label">
+                                          {dayLabel}
+                                        </h4>
+                                        <span className="orders-day-count">
+                                          {ordersInDay.length} đơn
+                                        </span>
                                       </div>
-                                    ))}
+                                      <span
+                                        className={
+                                          "orders-day-revenue" +
+                                          (dayRevenue === 0 ? " zero" : "")
+                                        }
+                                        title="Tổng doanh thu ngày từ các đơn hoàn thành"
+                                      >
+                                        <span className="orders-day-revenue-label">
+                                          Doanh thu ngày
+                                        </span>
+                                        <strong className="money">
+                                          {money(dayRevenue)}
+                                        </strong>
+                                      </span>
+                                    </div>
+                                    <div className="orders-day-list">
+                                      {ordersInDay.map((o) => {
+                                        const sellerName =
+                                          data.members.find(
+                                            (m) => m.id === o.user_id,
+                                          )?.name || "N/A";
+                                        const itemTotalQty = o.lines.reduce(
+                                          (sum, l) => sum + l.quantity,
+                                          0,
+                                        );
+                                        const firstItem = o.lines[0]?.name;
+                                        return (
+                                          <button
+                                            type="button"
+                                            className={
+                                              "order-card-row" +
+                                              (o.status === "cancelled"
+                                                ? " is-cancelled"
+                                                : "")
+                                            }
+                                            key={o.id}
+                                            onClick={() => setReceipt(o)}
+                                          >
+                                            <div className="order-row-main">
+                                              <div className="order-row-title">
+                                                <span className="order-number-mono">
+                                                  {o.number}
+                                                </span>
+                                                <span className="order-items-preview">
+                                                  {itemTotalQty} món
+                                                  {firstItem ? ` — ${firstItem}` : ""}
+                                                  {o.lines.length > 1
+                                                    ? ` +${o.lines.length - 1}`
+                                                    : ""}
+                                                </span>
+                                              </div>
+                                              <div className="order-row-meta">
+                                                <span className="order-meta-time">
+                                                  {new Date(
+                                                    o.created_at,
+                                                  ).toLocaleTimeString("vi-VN", {
+                                                    hour: "2-digit",
+                                                    minute: "2-digit",
+                                                  })}
+                                                </span>
+                                                <span>
+                                                  {paymentNames[o.payment_method]}
+                                                </span>
+                                                <span className="order-meta-seller">
+                                                  <UserCircle size={13} />
+                                                  <span>{sellerName}</span>
+                                                </span>
+                                              </div>
+                                            </div>
+                                            <div className="order-row-right">
+                                              <div className="order-row-amount">
+                                                <strong className="money">
+                                                  {money(o.total)}
+                                                </strong>
+                                                <span
+                                                  className={
+                                                    "badge " +
+                                                    (o.status === "cancelled"
+                                                      ? "danger"
+                                                      : "success")
+                                                  }
+                                                >
+                                                  {o.status === "cancelled"
+                                                    ? "Đã hủy"
+                                                    : "Hoàn thành"}
+                                                </span>
+                                              </div>
+                                              <ChevronRight
+                                                size={17}
+                                                className="order-row-chevron"
+                                              />
+                                            </div>
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
                                   </div>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           </div>
-                        ));
-                      })()}
-                    </div>
-                  )}
-                </section>
+                        ))}
+                      </div>
+                    );
+                  })()}
+                </div>
               )}
               {admin && path === "/shift" && (
                 <Empty
@@ -1321,8 +1595,8 @@ export default function Manager() {
                     <Stat
                       label="Doanh thu trong ca"
                       value={sales
-                          .filter((o) => o.shift_id === current?.id)
-                          .reduce((s, o) => s + o.total, 0)}
+                        .filter((o) => o.shift_id === current?.id)
+                        .reduce((s, o) => s + o.total, 0)}
                       detail="Chỉ tính đơn hoàn thành"
                     />
                     <Stat
@@ -1332,30 +1606,30 @@ export default function Manager() {
                     />
                   </div>
                   <section className="panel shift-panel">
-                      <div className="shift-icon">
-                        <Clock size={32} />
-                      </div>
-                      <h2>
-                        {current
-                          ? "Mọi thứ đang diễn ra tốt đẹp."
-                          : "Bắt đầu ca làm việc của bạn."}
-                      </h2>
-                      <p>
-                        {current
-                          ? "Khi hoàn thành ngày làm việc, kiểm đếm tiền mặt và gửi kết ca."
-                          : "Chấm công và nhập số tiền mặt đầu ca trước khi bán hàng."}
-                      </p>
-                      <button
-                        className="primary"
-                        onClick={() =>
-                          setModal(current ? "shift-close" : "shift-open")
-                        }
-                      >
-                        {current
-                          ? "Kết ca & chấm công ra"
-                          : "Chấm công vào & mở ca"}
-                        <ArrowUpRight size={17} />
-                      </button>
+                    <div className="shift-icon">
+                      <Clock size={32} />
+                    </div>
+                    <h2>
+                      {current
+                        ? "Mọi thứ đang diễn ra tốt đẹp."
+                        : "Bắt đầu ca làm việc của bạn."}
+                    </h2>
+                    <p>
+                      {current
+                        ? "Khi hoàn thành ngày làm việc, kiểm đếm tiền mặt và gửi kết ca."
+                        : "Chấm công và nhập số tiền mặt đầu ca trước khi bán hàng."}
+                    </p>
+                    <button
+                      className="primary"
+                      onClick={() =>
+                        setModal(current ? "shift-close" : "shift-open")
+                      }
+                    >
+                      {current
+                        ? "Kết ca & chấm công ra"
+                        : "Chấm công vào & mở ca"}
+                      <ArrowUpRight size={17} />
+                    </button>
                   </section>
                   <ShiftTable
                     data={data}
@@ -1454,8 +1728,8 @@ export default function Manager() {
                                     onClick={() => {
                                       setDialog({
                                         title: p.active ? "Lưu trữ sản phẩm" : "Khôi phục sản phẩm",
-                                        message: p.active 
-                                          ? `Bạn có chắc chắn muốn lưu trữ sản phẩm ${p.name}?` 
+                                        message: p.active
+                                          ? `Bạn có chắc chắn muốn lưu trữ sản phẩm ${p.name}?`
                                           : `Bạn có chắc chắn muốn khôi phục sản phẩm ${p.name}?`,
                                         actionLabel: p.active ? "Lưu trữ" : "Khôi phục",
                                         action: () => mutate({
@@ -1757,140 +2031,168 @@ export default function Manager() {
       )}
       {receipt && (
         <Modal title="Chi tiết đơn hàng" close={() => setReceipt(null)} wide>
-          
-          <div className="order-details">
+          <div className={"order-details" + (receipt.status === "cancelled" ? " is-cancelled" : "")}>
             <div className="order-details-header">
               <div className="order-details-meta">
-                <h3 style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <span style={{ fontSize: 14, fontWeight: 400, color: "var(--muted)" }}>Đơn hàng</span>
-                  {receipt.number}
-                </h3>
-                <p>{date(receipt.created_at)}</p>
-                {receipt.sync && <p className="sync-warn">ĐÃ LƯU TRÊN THIẾT BỊ · CHỜ MÁY CHỦ XÁC NHẬN</p>}
-                {receipt.status === "cancelled" && <p className="cancel-warn">ĐÃ HỦY · {receipt.reason}</p>}
-              </div>
-              <div className="order-details-status">
-                <span className={"badge " + (receipt.status === "cancelled" ? "danger" : "success")}>
-                  {receipt.status === "cancelled" ? "Đã hủy" : "Hoàn thành"}
-                </span>
-              </div>
-            </div>
-
-            <div className="order-details-items">
-              {receipt.lines.map((l) => (
-                <div className="order-item-row" key={l.product_id} style={{ alignItems: "flex-start" }}>
-                  <div className="order-item-info">
-                    <strong style={{ fontSize: 15, marginBottom: 2 }}>{l.name}</strong>
-                    <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--muted)", fontSize: 13 }}>
-                      {l.variant && <span>{l.variant}</span>}
-                      {l.variant && <span>·</span>}
-                      <span style={{ fontWeight: 500, color: "var(--fg)" }}>x{l.quantity}</span>
-                    </div>
-                  </div>
-                  <div className="order-item-price" style={{ paddingTop: 2 }}>
-                    {money(l.price * l.quantity)}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="order-details-summary">
-              {receipt.discount > 0 && (
-                <div className="order-summary-row">
-                  <span>Giảm giá</span>
-                  <span style={{ color: "var(--danger)" }}>-{money(receipt.discount)}</span>
-                </div>
-              )}
-              
-              <div className="order-summary-row" style={{ alignItems: "center" }}>
-                <span>Người bán</span>
-                {admin ? (
-                  <select 
-                    className="input"
-                    style={{ padding: '6px 12px', fontSize: 14, minWidth: 140, margin: 0, height: 32 }}
-                    value={receipt.user_id}
-                    disabled={busy}
-                    onChange={async (e) => {
-                      const newUserId = e.target.value;
-                      const ok = await mutate({
-                        type: "order_assign",
-                        payload: { id: receipt.id, user_id: newUserId }
-                      });
-                      if (ok) {
-                        setReceipt(prev => prev ? { ...prev, user_id: newUserId } : prev);
-                      }
-                    }}
+                <div className="order-details-id">
+                  <span className="order-number-mono">{receipt.number}</span>
+                  <span
+                    className={
+                      "badge " +
+                      (receipt.status === "cancelled" ? "danger" : "success")
+                    }
                   >
-                    {data.members.map(m => (
-                      <option key={m.id} value={m.id}>{m.name}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <span className="badge"><UserCircle size={14} style={{ display: "inline-block", verticalAlign: "text-bottom", marginRight: 4 }}/>{data.members.find(m => m.id === receipt.user_id)?.name || "N/A"}</span>
-                )}
-              </div>
-              
-              <div style={{ borderTop: "1px dashed var(--border)", marginTop: 8, paddingTop: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <span style={{ fontWeight: 500, color: "var(--fg)" }}>Chi tiết thanh toán</span>
-                  {admin && (
-                    <button 
-                      className="secondary" 
-                      style={{ padding: "4px 12px", fontSize: 12, height: "auto" }}
-                      onClick={() => {
-                        setEditCash(receipt.cash.toString());
-                        setEditTransfer(receipt.transfer.toString());
-                        setEditCard(receipt.card.toString());
-                        setEditPayment(receipt);
-                      }}
-                    >
-                      Sửa
-                    </button>
-                  )}
-                </div>
-                
-                <div className="order-summary-row">
-                  <span>Phương thức</span>
-                  <span className="badge" style={{ background: "color-mix(in srgb, var(--text) 8%, transparent)", color: "var(--text)" }}>
-                    <CreditCard size={14} style={{ display: "inline-block", verticalAlign: "text-bottom", marginRight: 4 }} />
-                    {paymentNames[receipt.payment_method]}
+                    {receipt.status === "cancelled" ? "Đã hủy" : "Hoàn thành"}
                   </span>
                 </div>
-                
-                {(receipt.cash > 0 || receipt.transfer > 0 || receipt.card > 0) && (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                    {receipt.cash > 0 && (
-                      <div className="order-summary-row">
-                        <span>Tiền mặt</span>
-                        <strong>{money(receipt.cash)}</strong>
-                      </div>
-                    )}
-                    {receipt.transfer > 0 && (
-                      <div className="order-summary-row">
-                        <span>Chuyển khoản</span>
-                        <strong>{money(receipt.transfer)}</strong>
-                      </div>
-                    )}
-                    {receipt.card > 0 && (
-                      <div className="order-summary-row">
-                        <span>Quẹt thẻ</span>
-                        <strong>{money(receipt.card)}</strong>
-                      </div>
-                    )}
+                <p className="order-details-time">{date(receipt.created_at)}</p>
+              </div>
+              <div className="order-details-hero-total">
+                <span>Tổng đơn</span>
+                <strong className="money">{money(receipt.total)}</strong>
+              </div>
+            </div>
+
+            {receipt.sync && (
+              <div className="order-callout warning" role="status">
+                <AlertCircle size={15} />
+                <span>Đã lưu trên thiết bị, chờ máy chủ xác nhận</span>
+              </div>
+            )}
+            {receipt.status === "cancelled" && (
+              <div className="order-callout danger" role="status">
+                <XCircle size={15} />
+                <span>Đã hủy{receipt.reason ? `: ${receipt.reason}` : ""}</span>
+              </div>
+            )}
+
+            <div className="order-detail-section">
+              <div className="order-detail-section-label">
+                <span>Sản phẩm</span>
+                <span>{receipt.lines.reduce((s, l) => s + l.quantity, 0)} sản phẩm</span>
+              </div>
+              <div className="order-detail-group order-items-group custom-scroll">
+                {receipt.lines.map((l) => (
+                  <div className="order-item-row" key={l.product_id}>
+                    <div className="order-item-info">
+                      <strong>{l.name}</strong>
+                      <small>
+                        {l.variant ? `${l.variant} — ` : ""}
+                        {l.quantity} × {money(l.price)}
+                      </small>
+                    </div>
+                    <div className="order-item-price money">
+                      {money(l.price * l.quantity)}
+                    </div>
                   </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="order-detail-section">
+              <div className="order-detail-section-label">
+                <span>Thanh toán</span>
+                {admin && (
+                  <button
+                    type="button"
+                    className="order-pill-btn"
+                    disabled={busy}
+                    onClick={() => {
+                      setEditCash(receipt.cash.toString());
+                      setEditTransfer(receipt.transfer.toString());
+                      setEditCard(receipt.card.toString());
+                      setPaymentEditError("");
+                      setEditPayment(receipt);
+                    }}
+                  >
+                    <Pencil size={12} />
+                    <span>Sửa thanh toán</span>
+                  </button>
                 )}
               </div>
 
-              {receipt.note && (
-                <div className="order-summary-row">
-                  <span>Ghi chú</span>
-                  <span style={{ textAlign: "right", maxWidth: "65%" }}>{receipt.note}</span>
+              <div className="order-detail-group">
+                {receipt.discount > 0 && (
+                  <>
+                    <div className="order-kv-row">
+                      <span className="order-kv-key">Tạm tính</span>
+                      <strong className="order-kv-val money">{money(receipt.total + receipt.discount)}</strong>
+                    </div>
+                    <div className="order-kv-row">
+                      <span className="order-kv-key">Giảm giá</span>
+                      <strong className="order-kv-val money is-discount">-{money(receipt.discount)}</strong>
+                    </div>
+                  </>
+                )}
+                {receipt.cash > 0 && (
+                  <div className="order-kv-row is-payment">
+                    <span className="order-kv-key"><Banknote size={16} />Tiền mặt</span>
+                    <strong className="order-kv-val money">{money(receipt.cash)}</strong>
+                  </div>
+                )}
+                {receipt.transfer > 0 && (
+                  <div className="order-kv-row is-payment">
+                    <span className="order-kv-key"><QrCode size={16} />Chuyển khoản</span>
+                    <strong className="order-kv-val money">{money(receipt.transfer)}</strong>
+                  </div>
+                )}
+                {receipt.card > 0 && (
+                  <div className="order-kv-row is-payment">
+                    <span className="order-kv-key"><CreditCard size={16} />Quẹt thẻ</span>
+                    <strong className="order-kv-val money">{money(receipt.card)}</strong>
+                  </div>
+                )}
+                {receipt.cash + receipt.transfer + receipt.card === 0 && (
+                  <div className="order-kv-row is-payment">
+                    <span className="order-kv-key">{paymentNames[receipt.payment_method]}</span>
+                    <strong className="order-kv-val money">{money(0)}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="order-detail-section order-detail-context">
+              <div className="order-detail-section-label"><span>Thông tin đơn</span></div>
+              <div className="order-detail-group">
+                <div className="order-kv-row">
+                  <span className="order-kv-key">Người bán</span>
+                  {admin ? (
+                    <div className="order-inline-select-wrap">
+                      <select
+                        aria-label="Người bán"
+                        className="order-inline-select"
+                        value={receipt.user_id}
+                        disabled={busy}
+                        onChange={async (e) => {
+                          const newUserId = e.target.value;
+                          const ok = await mutate({
+                            type: "order_assign",
+                            payload: { id: receipt.id, user_id: newUserId },
+                          });
+                          if (ok) {
+                            setReceipt((prev) => prev ? { ...prev, user_id: newUserId } : prev);
+                          }
+                        }}
+                      >
+                        {data.members.map((member) => (
+                          <option key={member.id} value={member.id}>{member.name}</option>
+                        ))}
+                      </select>
+                      <ChevronDown size={14} className="order-inline-chevron" />
+                    </div>
+                  ) : (
+                    <span className="order-kv-val">
+                      <UserCircle size={14} />
+                      {data.members.find((member) => member.id === receipt.user_id)?.name || "N/A"}
+                    </span>
+                  )}
                 </div>
-              )}
-              
-              <div className="order-summary-row total">
-                <span>Tổng thanh toán</span>
-                <span style={{ color: "var(--accent-bright)" }}>{money(receipt.total)}</span>
+                {receipt.note && (
+                  <div className="order-kv-row is-note">
+                    <span className="order-kv-key">Ghi chú</span>
+                    <span className="order-kv-note">{receipt.note}</span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1966,26 +2268,37 @@ export default function Manager() {
             <div className="receipt-divider" />
             <p className="receipt-footer">{data.settings.receipt_footer}</p>
           </div>
-          <div style={{ display: "flex", flexDirection: "row", flexWrap: "nowrap", gap: 8, marginTop: 24 }}>
-            <button className="secondary" onClick={() => setReceipt(null)} style={{ flex: 1, justifyContent: "center", padding: "10px 4px" }}>
-              Quay về
-            </button>
-            <button className="secondary" onClick={() => window.print()} style={{ flex: 1, justifyContent: "center", padding: "10px 4px" }}>
-              <Printer size={17} />
-              <span className="hide-on-mobile" style={{ marginLeft: 6 }}>In bill</span>
-            </button>
+          <div className="order-detail-actions">
+            <div className="order-detail-main-actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setReceipt(null)}
+              >
+                Đóng
+              </button>
+              <button
+                type="button"
+                className="primary order-print-btn"
+                onClick={() => window.print()}
+              >
+                <Printer size={16} />
+                <span>In bill</span>
+              </button>
+            </div>
             {receipt.status === "completed" &&
               (admin || data.settings.allow_staff_cancel) && (
                 <button
-                  className="danger-button"
-                  style={{ flex: 1, justifyContent: "center", padding: "10px 4px" }}
+                  type="button"
+                  className="order-cancel-action"
                   disabled={busy}
                   onClick={() => {
                     setReceipt(null);
                     setCancelingOrder(receipt);
                   }}
                 >
-                  Hủy đơn
+                  <XCircle size={16} />
+                  <span>Hủy đơn</span>
                 </button>
               )}
           </div>
@@ -1997,55 +2310,170 @@ export default function Manager() {
         </Modal>
       )}
 
+      {editingCartPrice && (
+        <Modal
+          title="Sửa đơn giá"
+          close={() => setEditingCartPrice(null)}
+        >
+          <form
+            className="stack-form"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const parsed = parseInt(editingCartPrice.value.replace(/\D/g, ""), 10);
+              if (!isNaN(parsed) && parsed >= 0) {
+                setCustomPrices((old) => {
+                  const next = { ...old };
+                  if (parsed === editingCartPrice.product.price) {
+                    delete next[editingCartPrice.product.id];
+                  } else {
+                    next[editingCartPrice.product.id] = parsed;
+                  }
+                  return next;
+                });
+                setEditingCartPrice(null);
+              }
+            }}
+          >
+            <div className="edit-price-context">
+              <strong>{editingCartPrice.product.name}</strong>
+              <span>Giá gốc {money(editingCartPrice.product.price)}</span>
+            </div>
+            <div className="field">
+              <label htmlFor="pos-unit-price">Đơn giá mới (₫)</label>
+              <SmartMoneyInput
+                id="pos-unit-price"
+                type="number"
+                min="0"
+                required
+                autoFocus
+                value={editingCartPrice.value}
+                onFocus={(event) => event.currentTarget.select()}
+                onValueChange={(val) =>
+                  setEditingCartPrice((prev) =>
+                    prev ? { ...prev, value: val } : prev,
+                  )
+                }
+              />
+            </div>
+            <div className="modal-actions">
+              <button type="submit" className="primary edit-price-submit">
+                <Check size={16} />
+                <span>Áp dụng</span>
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {editPayment && (
-        <Modal title="Sửa thanh toán đơn hàng" close={() => setEditPayment(null)}>
-          <div style={{ marginBottom: 16 }}>
-            <p style={{ marginBottom: 12 }}>Tổng thanh toán cần khớp: <strong style={{ color: "var(--accent-bright)" }}>{money(editPayment.total)}</strong></p>
-            <div style={{ display: "grid", gap: 12 }}>
-              <div>
-                <label style={{ display: "block", marginBottom: 4, fontSize: 13, color: "var(--muted)" }}>Tiền mặt</label>
-                <SmartMoneyInput type="number" className="input" style={{ width: "100%" }} value={editCash} onValueChange={setEditCash} />
+        <Modal
+          title="Sửa thanh toán đơn hàng"
+          close={() => {
+            setEditPayment(null);
+            setPaymentEditError("");
+          }}
+        >
+          <div className="stack-form">
+            <div className="order-detail-group">
+              <div className="order-kv-row">
+                <span className="order-kv-key">Mã đơn</span>
+                <strong className="order-kv-val order-number-mono">
+                  {editPayment.number}
+                </strong>
               </div>
-              <div>
-                <label style={{ display: "block", marginBottom: 4, fontSize: 13, color: "var(--muted)" }}>Chuyển khoản</label>
-                <SmartMoneyInput type="number" className="input" style={{ width: "100%" }} value={editTransfer} onValueChange={setEditTransfer} />
-              </div>
-              <div>
-                <label style={{ display: "block", marginBottom: 4, fontSize: 13, color: "var(--muted)" }}>Quẹt thẻ</label>
-                <SmartMoneyInput type="number" className="input" style={{ width: "100%" }} value={editCard} onValueChange={setEditCard} />
+              <div className="order-kv-row">
+                <span className="order-kv-key">Tổng cần khớp</span>
+                <strong className="order-kv-val money" style={{ color: "var(--accent-bright)" }}>
+                  {money(editPayment.total)}
+                </strong>
               </div>
             </div>
-          </div>
-          <div className="modal-actions">
-            <button className="secondary" onClick={() => setEditPayment(null)}>Hủy</button>
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={async () => {
-                const c = parseInt(editCash) || 0;
-                const t = parseInt(editTransfer) || 0;
-                const cd = parseInt(editCard) || 0;
-                if (c + t + cd !== editPayment.total) {
-                  alert("Tổng số tiền nhập vào không khớp với tổng đơn hàng!");
-                  return;
-                }
-                const ok = await mutate({
-                  type: "edit_order_payment",
-                  payload: {
-                    id: editPayment.id,
-                    cash: c,
-                    transfer: t,
-                    card: cd
-                  }
-                });
-                if (ok) {
+            <Field label="Tiền mặt (₫)">
+              <SmartMoneyInput
+                type="number"
+                min="0"
+                value={editCash}
+                onValueChange={(v) => {
+                  setEditCash(v);
+                  setPaymentEditError("");
+                }}
+              />
+            </Field>
+            <Field label="Chuyển khoản (₫)">
+              <SmartMoneyInput
+                type="number"
+                min="0"
+                value={editTransfer}
+                onValueChange={(v) => {
+                  setEditTransfer(v);
+                  setPaymentEditError("");
+                }}
+              />
+            </Field>
+            <Field label="Quẹt thẻ (₫)">
+              <SmartMoneyInput
+                type="number"
+                min="0"
+                value={editCard}
+                onValueChange={(v) => {
+                  setEditCard(v);
+                  setPaymentEditError("");
+                }}
+              />
+            </Field>
+            {paymentEditError && (
+              <p className="form-error" role="alert">
+                {paymentEditError}
+              </p>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => {
                   setEditPayment(null);
-                  setReceipt(prev => prev ? { ...prev, cash: c, transfer: t, card: cd } : prev);
-                }
-              }}
-            >
-              Lưu thay đổi
-            </button>
+                  setPaymentEditError("");
+                }}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy}
+                data-state={busy ? "loading" : undefined}
+                onClick={async () => {
+                  const c = parseInt(editCash) || 0;
+                  const t = parseInt(editTransfer) || 0;
+                  const cd = parseInt(editCard) || 0;
+                  if (c + t + cd !== editPayment.total) {
+                    setPaymentEditError(
+                      `Tổng nhập (${money(c + t + cd)}) chưa khớp tổng đơn (${money(editPayment.total)}).`,
+                    );
+                    return;
+                  }
+                  const ok = await mutate({
+                    type: "edit_order_payment",
+                    payload: {
+                      id: editPayment.id,
+                      cash: c,
+                      transfer: t,
+                      card: cd,
+                    },
+                  });
+                  if (ok) {
+                    setEditPayment(null);
+                    setPaymentEditError("");
+                    setReceipt((prev) =>
+                      prev ? { ...prev, cash: c, transfer: t, card: cd } : prev,
+                    );
+                  }
+                }}
+              >
+                <Check size={16} />
+                <span>Lưu thay đổi</span>
+              </button>
+            </div>
           </div>
         </Modal>
       )}
@@ -2321,10 +2749,10 @@ export default function Manager() {
       {modal === "qr" && (
         <Modal title="Thanh toán chuyển khoản" close={() => setModal(null)}>
           <div style={{ textAlign: "center", padding: "10px 0" }}>
-            <img 
-              src="/qr-code-transfer.jpg" 
-              alt="QR Code Chuyển khoản" 
-              style={{ width: "100%", maxWidth: "340px", borderRadius: "12px", border: "1px solid var(--border)", margin: "0 auto", display: "block" }} 
+            <img
+              src="/qr-code-transfer.jpg"
+              alt="QR Code Chuyển khoản"
+              style={{ width: "100%", maxWidth: "340px", borderRadius: "12px", border: "1px solid var(--border)", margin: "0 auto", display: "block" }}
             />
             <p style={{ marginTop: 24, fontSize: 14, color: "var(--text)" }}>Vui lòng kiểm tra kỹ giao dịch trước khi xác nhận đơn hàng.</p>
             <button className="primary" onClick={() => setModal(null)} style={{ marginTop: 20, width: "100%", minHeight: 48, fontSize: 16 }}>
@@ -2335,7 +2763,8 @@ export default function Manager() {
       )}
 
       {!receipt && lines.length > 0 && (
-        <style dangerouslySetInnerHTML={{ __html: `
+        <style dangerouslySetInnerHTML={{
+          __html: `
           @media screen {
             #pre-bill { display: none !important; }
           }
@@ -2501,8 +2930,8 @@ function SettingsForm({
             onClick={() =>
               download(
                 "insideout-export-" +
-                  new Date().toISOString().slice(0, 10) +
-                  ".json",
+                new Date().toISOString().slice(0, 10) +
+                ".json",
                 data,
               )
             }
@@ -2582,7 +3011,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
   const [loadingProfiles, setLoadingProfiles] = useState(true);
   const [mode, setMode] = useState<"login" | "register">("login");
   const [regName, setRegName] = useState("");
-  
+
   const loadProfiles = () => {
     setLoadingProfiles(true);
     profiles()
@@ -2590,7 +3019,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       .catch((e) => setError((e as Error).message))
       .finally(() => setLoadingProfiles(false));
   };
-  
+
   useEffect(() => {
     let mounted = true;
     Promise.resolve().then(() => {
