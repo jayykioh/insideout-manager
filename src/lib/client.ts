@@ -4,6 +4,8 @@ import type { Snapshot, Command, Member, Checkout, ConsignmentState, Consignment
 import { netLineAmounts } from "./report-metrics";
 import { unsubscribeFromPush } from "./notifications";
 import { consignmentProductSchema } from "./domain";
+import { businessDay } from "./domain";
+import type { ConsignmentReport } from "./types";
 import type { Product, ConsignmentSalesPage } from "./types";
 const db = () =>
   openDB("insideout-v1", 1, {
@@ -113,6 +115,27 @@ export async function consignmentSales(offset = 0): Promise<ConsignmentSalesPage
   if (!isDemo()) return request(`consignment/sales?offset=${offset}`);
   const state = await consignmentState();
   return {total:state.sales.length,sales:state.sales.slice(offset,offset+25)};
+}
+export async function consignmentReport(from:string|null,to:string|null,offset=0):Promise<ConsignmentReport> {
+  const params=new URLSearchParams({offset:String(offset)});
+  if(from&&to){params.set('from',from);params.set('to',to);}
+  if(!isDemo())return request(`consignment/report?${params}`);
+  const state=await consignmentState();
+  const inRange=(at:string)=>{const day=businessDay(at);return (!from||day>=from)&&(!to||day<=to);};
+  const sales=state.sales.filter(s=>inRange(s.created_at));
+  const store=await db();const data:Snapshot=await store.get('kv','demo');
+  const revenue=sales.reduce((n,s)=>n+s.amount,0);
+  const gross=sales.reduce((n,s)=>n+(data.orders.find(o=>o.number===s.order_number)?.lines.find(l=>l.product_id===s.product_id)?.price||0)*s.quantity,0);
+  const aggregate=(key:(s:typeof sales[number])=>string)=>{
+    const groups=new Map<string,typeof sales>();for(const s of sales){const k=key(s);groups.set(k,[...(groups.get(k)||[]),s]);}
+    return [...groups].map(([key,items])=>({key,items,units:items.reduce((n,s)=>n+s.quantity,0),revenue:items.reduce((n,s)=>n+s.amount,0),orders:new Set(items.map(s=>s.order_number)).size}));
+  };
+  return {total:sales.length,sales:sales.slice(offset,offset+25),revenue,gross,discount:gross-revenue,units:sales.reduce((n,s)=>n+s.quantity,0),orders:new Set(sales.map(s=>s.order_number)).size,commission:Math.round(revenue*.05),
+    spending:state.spending.filter(s=>inRange(s.created_at)).reduce((n,s)=>n+s.amount,0),fees_paid:state.fees.filter(f=>f.paid_at&&inRange(f.paid_at)).reduce((n,f)=>n+f.amount,0),
+    products:aggregate(s=>s.product_id+'|'+s.name+'|'+s.variant).map(g=>({product_id:g.items[0].product_id,name:g.items[0].name,variant:g.items[0].variant,units:g.units,revenue:g.revenue})).sort((a,b)=>b.revenue-a.revenue),
+    sellers:aggregate(s=>s.seller_id||'').map(g=>({seller_id:g.key,seller_name:g.items[0].seller_name||'Nhân viên cũ',units:g.units,orders:g.orders,revenue:g.revenue})).sort((a,b)=>b.revenue-a.revenue),
+    days:aggregate(s=>businessDay(s.created_at)).map(g=>({day:g.key,units:g.units,orders:g.orders,revenue:g.revenue})).sort((a,b)=>b.day.localeCompare(a.day)),
+    months:aggregate(s=>businessDay(s.created_at).slice(0,7)).map(g=>({month:g.key,units:g.units,orders:g.orders,revenue:g.revenue})).sort((a,b)=>b.month.localeCompare(a.month))};
 }
 export async function saveConsignmentProduct(payload: unknown) {
   const input = consignmentProductSchema.parse(payload);

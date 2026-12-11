@@ -201,6 +201,13 @@ async function handler(
       if (error) throw error;
       return ok(data);
     }
+    if (route === "consignment/report" && req.method === "GET") {
+      if(member.role!=="collaborator")throw Error("FORBIDDEN");
+      const input=z.object({from:z.iso.date().nullable(),to:z.iso.date().nullable(),offset:z.coerce.number().int().min(0)}).refine(value => (value.from===null&&value.to===null)||!!(value.from&&value.to&&value.from<=value.to),{message:"Khoảng ngày không hợp lệ."}).parse({from:req.nextUrl.searchParams.get("from"),to:req.nextUrl.searchParams.get("to"),offset:req.nextUrl.searchParams.get("offset")||0});
+      const {data,error}=await client.rpc("consignment_report",{p_from:input.from,p_to:input.to,p_limit:25,p_offset:input.offset});
+      if(error)throw error;
+      return ok(data);
+    }
     if (route === "consignment/sales" && req.method === "GET") {
       const owner = req.nextUrl.searchParams.get("owner");
       const offset = z.coerce.number().int().min(0).parse(req.nextUrl.searchParams.get("offset") || "0");

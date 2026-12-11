@@ -131,6 +131,13 @@ export type PayrollPeriod={id:string;start_date:string;end_date:string;status:'a
 export type Device={id:string;label:string;expires_at:string;revoked_at:string|null};
 export type ConsignmentSale={product_id:string;name:string;variant:string;quantity:number;amount:number;created_at:string;order_number:string;seller_id?:string;seller_name?:string};
 export type ConsignmentSalesPage={total:number;sales:ConsignmentSale[]};
+export type ConsignmentReport = ConsignmentSalesPage & {
+  revenue:number;gross:number;discount:number;units:number;orders:number;commission:number;spending:number;fees_paid:number;
+  products:{product_id:string;name:string;variant:string;units:number;revenue:number}[];
+  sellers:{seller_id:string;seller_name:string;orders:number;units:number;revenue:number}[];
+  days:{day:string;orders:number;units:number;revenue:number}[];
+  months:{month:string;orders:number;units:number;revenue:number}[];
+};
 export type ConsignmentFee={id:string;month:string;amount:number;requested_at:string|null;paid_at:string|null};
 export type CollaboratorSpending={id:string;amount:number;note:string;created_at:string};
 export type ConsignmentRequest={id:string;product_id:string;note:string;created_at:string;resolved_at:string|null};

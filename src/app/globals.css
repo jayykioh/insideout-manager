@@ -6848,3 +6848,14 @@ body:has(dialog[open]) {
 .consignment-product-identity > div { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .consignment-page .modal input, .consignment-page .modal select { font-size: 16px; } }
 @media (min-width: 700px) { .product-photo-field { grid-template-columns: 112px minmax(0, 1fr); gap: 16px; } .product-photo-preview { width: 112px; } }
+.collaborator-report-filters { display: grid; gap: 12px; }
+.collaborator-report-range { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.collaborator-report-range .field { flex: 1 1 140px; min-width: 0; }
+.collaborator-report-range input { width: 100%; min-width: 0; min-height: 44px; font-size: 16px; }
+.collaborator-report-range button { min-height: 44px; }
+.collaborator-report h2 { margin: 0 0 12px; font-size: 16px; }
+.collaborator-report-costs > div { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; font-size: 13px; border-bottom: 1px solid var(--border); }
+.collaborator-report-costs > div > strong { white-space: nowrap; }
+.collaborator-report-breakdown > summary { cursor: pointer; min-height: 44px; font-size: 14px; font-weight: 600; }
+.collaborator-report-skeleton { min-height: 240px; }
+@media (max-width: 480px) { .collaborator-report-range button { width: 100%; } }
