@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import webPush from "npm:web-push";
+import webPush from "npm:web-push@3.6.7";
+import { messageForRecipient } from "./recipient.ts";
 
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY")!;
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY")!;
@@ -19,11 +20,16 @@ serve(async (req) => {
     );
 
     const body = await req.json();
-    const payload = body.record;
+    const incoming = body.record;
+    const table = body.table;
     
-    if (!payload || !payload.shop_id) {
+    if (!incoming || !incoming.shop_id || !incoming.id || !['orders','expenses'].includes(table)) {
       return new Response("Invalid payload", { status: 400 });
     }
+    // Resolve the committed record instead of trusting webhook-supplied details.
+    const {data:payload,error:recordError}=await supabaseClient.from(table).select('*').eq('id',incoming.id).eq('shop_id',incoming.shop_id).single();
+    if(recordError || !payload)return new Response('Record not found',{status:404});
+    if(table==='orders' && payload.status!=='completed')return new Response(JSON.stringify({success:true}),{headers:{'Content-Type':'application/json'}});
 
     const { data: subscriptions, error } = await supabaseClient
       .from("push_subscriptions")
@@ -35,7 +41,6 @@ serve(async (req) => {
     }
 
     // Identify if it's an order or expense based on the table name
-    const table = body.table;
     const title = "Thông báo mới";
     let bodyText = "";
 
@@ -80,29 +85,18 @@ serve(async (req) => {
       bodyText = `Chi phí mới: ${new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(payload.amount)} - ${payload.note}`;
     }
 
-    const notificationPayload = JSON.stringify({
+    const notificationPayload = {
       title,
       options: {
         body: bodyText,
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
       }
-    });
+    };
 
     const sendPromises = notifySubs.flatMap((sub: { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }) => {
-      const role = roles.get(sub.user_id);
-      if (!role) return [];
-      const ownItems = (consignedItems || []).filter((item: { collaborator_id: string }) => item.collaborator_id === sub.user_id);
-      if (role === "collaborator" && (table !== "orders" || !ownItems.length)) return [];
-      const scopedPayload = role === "collaborator" ? JSON.stringify({
-        title: "Sản phẩm ký gửi vừa bán",
-        options: {
-          body: `${ownItems.map((item: { name: string; quantity: number }) => `${item.name} ×${item.quantity}`).join(", ")} · Xem doanh thu trong Ký gửi`,
-          icon: "/icons/icon-192.png",
-          badge: "/icons/icon-192.png",
-          data: { url: "/collaborator" },
-        },
-      }) : notificationPayload;
+      const scopedPayload=messageForRecipient({userId:sub.user_id,role:roles.get(sub.user_id) as string|undefined,actorId:payload.user_id||payload.actor_id,table,items:consignedItems||[],general:notificationPayload});
+      if(!scopedPayload)return [];
       const pushSubscription = {
         endpoint: sub.endpoint,
         keys: {
@@ -111,7 +105,7 @@ serve(async (req) => {
         }
       };
       
-      return [webPush.sendNotification(pushSubscription, scopedPayload)
+      return [webPush.sendNotification(pushSubscription, JSON.stringify(scopedPayload))
         .catch(async (err: Error & { statusCode?: number }) => {
           if (err.statusCode === 410 || err.statusCode === 404) {
             // Subscription expired or invalid
