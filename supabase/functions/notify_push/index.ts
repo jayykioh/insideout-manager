@@ -45,6 +45,16 @@ serve(async (req) => {
       if (payload.actor_id && sub.user_id === payload.actor_id) return false; // for expenses
       return true;
     });
+    const recipientIds = notifySubs.map((sub: { user_id: string }) => sub.user_id);
+    const { data: recipients, error: recipientsError } = recipientIds.length
+      ? await supabaseClient.from("members").select("id,role").eq("shop_id", payload.shop_id).eq("active", true).in("id", recipientIds)
+      : { data: [], error: null };
+    if (recipientsError) throw recipientsError;
+    const roles = new Map((recipients || []).map((member: { id: string; role: string }) => [member.id, member.role]));
+    const { data: consignedItems, error: itemsError } = table === "orders"
+      ? await supabaseClient.from("order_items").select("collaborator_id,name,quantity").eq("shop_id", payload.shop_id).eq("order_id", payload.id).not("collaborator_id", "is", null)
+      : { data: [], error: null };
+    if (itemsError) throw itemsError;
 
     if (table === "orders") {
       const moneyFmt = new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(payload.total);
@@ -79,7 +89,20 @@ serve(async (req) => {
       }
     });
 
-    const sendPromises = notifySubs.map((sub: { id: string; endpoint: string; p256dh: string; auth: string }) => {
+    const sendPromises = notifySubs.flatMap((sub: { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }) => {
+      const role = roles.get(sub.user_id);
+      if (!role) return [];
+      const ownItems = (consignedItems || []).filter((item: { collaborator_id: string }) => item.collaborator_id === sub.user_id);
+      if (role === "collaborator" && (table !== "orders" || !ownItems.length)) return [];
+      const scopedPayload = role === "collaborator" ? JSON.stringify({
+        title: "Sản phẩm ký gửi vừa bán",
+        options: {
+          body: `${ownItems.map((item: { name: string; quantity: number }) => `${item.name} ×${item.quantity}`).join(", ")} · Xem doanh thu trong Ký gửi`,
+          icon: "/icons/icon-192.png",
+          badge: "/icons/icon-192.png",
+          data: { url: "/collaborator" },
+        },
+      }) : notificationPayload;
       const pushSubscription = {
         endpoint: sub.endpoint,
         keys: {
@@ -88,7 +111,7 @@ serve(async (req) => {
         }
       };
       
-      return webPush.sendNotification(pushSubscription, notificationPayload)
+      return [webPush.sendNotification(pushSubscription, scopedPayload)
         .catch(async (err: Error & { statusCode?: number }) => {
           if (err.statusCode === 410 || err.statusCode === 404) {
             // Subscription expired or invalid
@@ -96,7 +119,7 @@ serve(async (req) => {
           } else {
             console.error("Error sending push notification:", err);
           }
-        });
+        })];
     });
 
     await Promise.all(sendPromises);

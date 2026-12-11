@@ -1,6 +1,8 @@
 import { openDB } from "idb";
 import { seed, reduceCommand, staffSnapshot } from "./demo";
-import type { Snapshot, Command, Member, Checkout } from "./types";
+import type { Snapshot, Command, Member, Checkout, ConsignmentState, ConsignmentFee, CollaboratorSpending } from "./types";
+import { netLineAmounts } from "./report-metrics";
+import { unsubscribeFromPush } from "./notifications";
 const db = () =>
   openDB("insideout-v1", 1, {
     upgrade(db) {
@@ -58,7 +60,7 @@ export function snapshot(): Promise<Snapshot> {
       }
       try {
         const s = await request("state");
-        const safe:Snapshot={...s,members:[s.user],products:s.products.map(({cost,...p}:Snapshot['products'][number])=>{void cost;return p;}),orders:s.orders.filter((o:Snapshot['orders'][number])=>o.user_id===s.user.id).map(({cost_total,...o}:Snapshot['orders'][number])=>{void cost_total;return o;}),shifts:s.shifts.filter((sh:Snapshot['shifts'][number])=>sh.user_id===s.user.id),expenses:[],audit:[],movements:[],pay_rules:[],payroll_periods:[],devices:[]};
+        const safe:Snapshot={...s,members:[s.user],products:s.products.map(({cost,...p}:Snapshot['products'][number])=>{void cost;return p;}),orders:s.orders.filter((o:Snapshot['orders'][number])=>o.user_id===s.user.id).map(({cost_total,...o}:Snapshot['orders'][number])=>{void cost_total;return o;}),shifts:s.shifts.filter((sh:Snapshot['shifts'][number])=>sh.user_id===s.user.id),expenses:[],audit:[],movements:[],pay_rules:[],payroll_periods:[],devices:[],consignment_fees:[],collaborator_spending:[],consignment_requests:[]};
         await store.put("kv", safe, "cache");
         return s;
       } catch (e) {
@@ -89,6 +91,55 @@ export async function execute(command: Command) {
     return;
   }
   await request("command", command);
+}
+export async function consignmentState(ownerId?: string): Promise<ConsignmentState> {
+  if (!isDemo()) return request(`consignment/state${ownerId ? `?owner=${encodeURIComponent(ownerId)}` : ""}`);
+  const store = await db();
+  const s: Snapshot = (await store.get("kv", "demo")) || seed();
+  const actor = s.members.find(m => m.id === sessionStorage.getItem("io-user") && m.active);
+  const owner = s.members.find(m => m.id === (ownerId || actor?.id) && m.role === "collaborator");
+  if (!actor || !owner || (actor.role !== "admin" && actor.id !== owner.id)) throw Error("FORBIDDEN");
+  const sales = s.orders.filter(o => o.status === "completed").flatMap(o => {
+    const allocated = netLineAmounts(o);
+    return o.lines.flatMap((line, index) => line.collaborator_id === owner.id ? [{product_id:line.product_id,name:line.name,variant:line.variant,quantity:line.quantity,amount:allocated[index],created_at:o.created_at,order_number:o.number}] : []);
+  }).sort((a,b) => b.created_at.localeCompare(a.created_at));
+  const productSales = new Map<string,{product_id:string;units:number;revenue:number}>();
+  for (const sale of sales) { const item = productSales.get(sale.product_id) || {product_id:sale.product_id,units:0,revenue:0}; item.units += sale.quantity; item.revenue += sale.amount; productSales.set(sale.product_id,item); }
+  return {owner,products:s.products.filter(p => p.collaborator_id === owner.id),revenue:sales.reduce((n,x) => n+x.amount,0),units_sold:sales.reduce((n,x) => n+x.quantity,0),product_sales:[...productSales.values()],sales:sales.slice(0,100),spending:(s.collaborator_spending || []).filter(x => x.collaborator_id === owner.id),fees:(s.consignment_fees || []).filter(x => x.collaborator_id === owner.id),requests:(s.consignment_requests || []).filter(x => x.collaborator_id === owner.id)};
+}
+export async function consignmentAction(type:"request_fee"|"set_fee"|"record_spending"|"confirm_fee"|"request_product_change"|"resolve_product_change",payload:{collaborator_id?:string;month?:string;amount?:number;note?:string;product_id?:string;request_id?:string}) {
+  if (!isDemo()) return request("consignment/action",{type,payload});
+  const store = await db();
+  const s: Snapshot = (await store.get("kv", "demo")) || seed();
+  const actor = s.members.find(m => m.id === sessionStorage.getItem("io-user") && m.active);
+  const owner = s.members.find(m => m.id === (payload.collaborator_id || actor?.id) && m.role === "collaborator");
+  if (!actor || !owner || ((type !== "request_fee" && type !== "request_product_change") && actor.role !== "admin") || ((type === "request_fee" || type === "request_product_change") && actor.id !== owner.id)) throw Error("FORBIDDEN");
+  const month = payload.month || new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Ho_Chi_Minh"}).slice(0,7)+"-01";
+  const fee = (s.consignment_fees ||= []).find(x => x.collaborator_id === owner.id && x.month === month);
+  if (type === "set_fee") {
+    if (!Number.isSafeInteger(payload.amount) || payload.amount! < 0) throw Error("Phí không hợp lệ.");
+    owner.consignment_fee = payload.amount;
+  }
+  if (type === "record_spending") {
+    if (!Number.isSafeInteger(payload.amount) || payload.amount! <= 0 || !payload.note?.trim()) throw Error("Khoản chi không hợp lệ.");
+    (s.collaborator_spending ||= []).unshift({id:crypto.randomUUID(),collaborator_id:owner.id,amount:payload.amount!,note:payload.note,created_at:new Date().toISOString()} as CollaboratorSpending & {collaborator_id:string});
+  }
+  if (type === "request_fee" || type === "confirm_fee") {
+    const record = fee || {id:crypto.randomUUID(),collaborator_id:owner.id,month,amount:owner.consignment_fee ?? 4000000,requested_at:null,paid_at:null} as ConsignmentFee & {collaborator_id:string};
+    if (type === "request_fee") record.requested_at ||= new Date().toISOString();
+    else record.paid_at ||= new Date().toISOString();
+    if (!fee) s.consignment_fees!.unshift(record);
+  }
+  if (type === "request_product_change") {
+    if (!s.products.some(product => product.id === payload.product_id && product.collaborator_id === owner.id) || !payload.note?.trim()) throw Error("Yêu cầu không hợp lệ.");
+    (s.consignment_requests ||= []).unshift({id:crypto.randomUUID(),collaborator_id:owner.id,product_id:payload.product_id!,note:payload.note!.trim(),created_at:new Date().toISOString(),resolved_at:null});
+  }
+  if (type === "resolve_product_change") {
+    const request = s.consignment_requests?.find(item => item.id === payload.request_id && item.collaborator_id === owner.id && !item.resolved_at);
+    if (!request) throw Error("Yêu cầu không tồn tại.");
+    request.resolved_at = new Date().toISOString();
+  }
+  await store.put("kv",s,"demo");
 }
 export type Pending = {
   id: string;
@@ -167,5 +218,8 @@ export async function resolvePending(item:Pending,reason:string){
 export async function lock() {
   sessionStorage.removeItem("io-user");
   await (await db()).delete("kv", "cache");
-  if (!isDemo()) await request("auth/lock", {});
+  if (!isDemo()) {
+    await unsubscribeFromPush();
+    await request("auth/lock", {});
+  }
 }

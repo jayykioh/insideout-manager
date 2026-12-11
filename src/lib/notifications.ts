@@ -64,6 +64,25 @@ async function subscribeToPush(shopId: string) {
     console.error("Push API error", e);
   }
 }
+export async function unsubscribeFromPush() {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+  try {
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    if (!subscription) return;
+    try {
+      await fetch("/api/push/unsubscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: subscription.endpoint }),
+      });
+    } finally {
+      await subscription.unsubscribe();
+    }
+  } catch (error) {
+    console.error("Push unsubscribe error", error);
+  }
+}
 
 export type NotifPayload = {
   title: string;

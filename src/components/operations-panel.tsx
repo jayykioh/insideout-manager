@@ -151,6 +151,7 @@ export default function OperationsPanel({
             </h2>
             <p className="muted small-text">
               Tính theo giờ thực tế và quy tắc có hiệu lực tại từng thời điểm.
+              Hàng ký gửi trả 5% doanh thu sau giảm giá cho nhân viên bán thay cho mức thưởng doanh số thông thường.
               Phê duyệt sẽ khóa bản tính của kỳ.
             </p>
             <div className="form-grid">

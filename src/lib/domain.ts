@@ -70,6 +70,11 @@ export const productSchema = z.object({
   active: z.boolean(),
   color: z.string().regex(/^#[0-9a-f]{6}$/i),
   kind: z.enum(["tee", "hoodie", "pants", "bag", "cap"]),
+  sale_type: z.enum(["shop", "collaborator"]).default("shop"),
+  collaborator_id: z.uuid().nullable().optional(),
+}).superRefine((product, ctx) => {
+  if ((product.sale_type === "collaborator") !== Boolean(product.collaborator_id))
+    ctx.addIssue({ code: "custom", message: "Chọn cộng tác viên cho hàng ký gửi." });
 });
 export const settingsSchema = z.object({
   name: z.string().trim().min(1).max(100),

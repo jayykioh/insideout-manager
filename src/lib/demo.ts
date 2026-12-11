@@ -7,6 +7,7 @@ import {
 } from "./domain";
 export const ADMIN = "00000000-0000-4000-8000-000000000001";
 export const STAFF = "00000000-0000-4000-8000-000000000002";
+export const COLLABORATOR = "00000000-0000-4000-8000-000000000004";
 const uid = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 export function seed(): Snapshot {
@@ -45,8 +46,17 @@ export function seed(): Snapshot {
         hourly_rate: 25000,
         color: "#91a89a",
       },
+      {
+        id: COLLABORATOR,
+        name: "Linh Ký Gửi",
+        role: "collaborator",
+        active: true,
+        hourly_rate: 0,
+        consignment_fee: 4000000,
+        color: "#a88f7a",
+      },
     ],
-    products: [],
+    products: [{id:uid(101),name:"Áo ký gửi",sku:"COLLAB-001",category:"Áo thun",variant:"Đen / M",price:650000,stock:5,active:true,color:"#676b63",kind:"tee",cost:0,sale_type:"collaborator",collaborator_id:COLLABORATOR}],
     orders: [],
     shifts: [],
     expenses: [],
@@ -68,6 +78,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
   const s = structuredClone(source);
   const p = command.payload;
   const admin = s.user.role === "admin";
+  if (s.user.role === "collaborator" && command.type !== "consignment_request_fee") throw Error("Không có quyền thao tác.");
   const now = new Date().toISOString();
   const audit = (action: string, detail: string) =>
     s.audit.unshift({
@@ -110,7 +121,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
           reason: "Bán hàng",
           created_at: now,
         });
-        return { ...l, name: product.name, variant: product.variant };
+        return { ...l, name: product.name, variant: product.variant, collaborator_id: product.collaborator_id };
       });
       s.orders.unshift({
         id: c.id,
@@ -213,6 +224,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
     case "product": {
       needAdmin();
       const product = productSchema.parse(p);
+      if (product.collaborator_id && !s.members.some(m => m.id === product.collaborator_id && m.role === "collaborator" && m.active)) throw Error("Cộng tác viên không hợp lệ.");
       if (s.products.some((x) => x.sku === product.sku && x.id !== product.id))
         throw Error("SKU đã tồn tại.");
       const old = s.products.find((x) => x.id === product.id);
@@ -278,7 +290,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         Object.assign(member, {
           name,
           hourly_rate: rate,
-          role: p.role === "admin" ? "admin" : "staff",
+          role: p.role === "admin" ? "admin" : p.role === "collaborator" ? "collaborator" : "staff",
           active: p.active !== false,
         });
       else
@@ -286,7 +298,8 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
           id: crypto.randomUUID(),
           name,
           hourly_rate: rate,
-          role: "staff",
+          role: p.role === "admin" ? "admin" : p.role === "collaborator" ? "collaborator" : "staff",
+          consignment_fee: 4000000,
           active: true,
           color: "#8d9daa",
         });
@@ -321,12 +334,12 @@ export function staffSnapshot(s: Snapshot): Snapshot {
   return {
     ...s,
     members: [s.user],
-    products: s.products.map(({ cost, ...p }) => {
+    products: s.products.filter(p => s.user.role !== "collaborator" || p.collaborator_id === s.user.id).map(({ cost, ...p }) => {
       void cost;
       return p;
     }),
     orders: s.orders.filter(
-      (o) => o.user_id === s.user.id && o.shift_id === shift?.id,
+      (o) => s.user.role !== "collaborator" && o.user_id === s.user.id && o.shift_id === shift?.id,
     ).map(({cost_total,...o})=>{void cost_total;return o;}),
     shifts: s.shifts.filter(
       (x) => x.user_id === s.user.id && x.status === "open",
@@ -335,6 +348,9 @@ export function staffSnapshot(s: Snapshot): Snapshot {
     movements: [],
     audit: [],
     pay_rules:[],payroll_periods:[],devices:[],
+    consignment_fees: s.user.role === "collaborator" ? s.consignment_fees?.filter(item => item.collaborator_id === s.user.id) : [],
+    collaborator_spending: s.user.role === "collaborator" ? s.collaborator_spending?.filter(item => item.collaborator_id === s.user.id) : [],
+    consignment_requests: s.user.role === "collaborator" ? s.consignment_requests?.filter(item => item.collaborator_id === s.user.id) : [],
   };
 }
 export function receiptText(order: Order) {

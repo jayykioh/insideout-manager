@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Banknote, CreditCard, Download, Landmark, UserCircle } from "lucide-react";
 import type { Snapshot } from "@/lib/types";
 import { businessDay, money } from "@/lib/domain";
-import { productSalesAfterDiscount } from "@/lib/report-metrics";
+import { consignmentRevenueByOwner, productSalesAfterDiscount } from "@/lib/report-metrics";
 
 export default function Reports({ data }: { data: Snapshot }) {
   const [today] = useState(() => businessDay(new Date().toISOString()));
@@ -20,7 +20,12 @@ export default function Reports({ data }: { data: Snapshot }) {
   const revenue = orders.reduce((sum, order) => sum + order.total, 0);
   const discounts = orders.reduce((sum, order) => sum + order.discount, 0);
   const costKnown = orders.every((order) => order.cost_total !== undefined);
-  const cost = orders.reduce((sum, order) => sum + (order.cost_total ?? 0), 0);
+  const collaboratorPayable = [...consignmentRevenueByOwner(orders).values()]
+    .reduce((sum, amount) => sum + amount - Math.round(amount * 0.05), 0);
+  const cost = orders.reduce((sum, order) => sum + (order.cost_total ?? 0), 0) + collaboratorPayable;
+  const feeIncome = (data.consignment_fees || [])
+    .filter(fee => fee.paid_at && businessDay(fee.paid_at) >= from && businessDay(fee.paid_at) <= to)
+    .reduce((sum, fee) => sum + fee.amount, 0);
   const expense = data.expenses
     .filter((item) => businessDay(item.created_at) >= from && businessDay(item.created_at) <= to)
     .reduce((sum, item) => sum + item.amount, 0);
@@ -138,10 +143,10 @@ export default function Reports({ data }: { data: Snapshot }) {
 
       <div className="report-metrics">
         {[
-          { label: "Giá vốn", value: costKnown ? money(cost) : "Thiếu dữ liệu" },
+          { label: "Giá vốn + phải trả ký gửi", value: costKnown ? money(cost) : "Thiếu dữ liệu" },
           { label: "Lãi gộp", value: costKnown ? money(revenue - cost) : "Chưa xác định" },
           { label: "Chi phí", value: money(expense) },
-          { label: "Kết quả vận hành", value: costKnown ? money(revenue - cost - expense) : "Chưa xác định", emphasis: true },
+          { label: "Kết quả vận hành", value: costKnown ? money(revenue + feeIncome - cost - expense) : "Chưa xác định", emphasis: true },
         ].map(({ label, value, emphasis }) => (
           <div key={label} className={`panel report-metric${emphasis ? " is-result" : ""}`}>
             <span>{label}</span>
@@ -150,7 +155,7 @@ export default function Reports({ data }: { data: Snapshot }) {
         ))}
       </div>
       <p className="report-explainer">
-        Kết quả vận hành = doanh thu − giá vốn − chi phí đã ghi nhận. Chưa trừ lương nếu chưa ghi thành khoản chi.
+        Kết quả vận hành = doanh thu bán hàng + phí ký gửi đã thu ({money(feeIncome)}) − giá vốn − phần phải trả cộng tác viên − chi phí đã ghi nhận. Hoa hồng 5% vào bảng lương nhân viên; chưa trừ lương nếu chưa ghi thành khoản chi.
       </p>
 
       <div className="report-panels">

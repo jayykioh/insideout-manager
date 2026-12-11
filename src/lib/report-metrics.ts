@@ -59,3 +59,14 @@ export function productSalesAfterDiscount(orders: Order[]): ProductSale[] {
   }
   return [...products.values()].sort((a, b) => b.revenue - a.revenue);
 }
+export function consignmentRevenueByOwner(orders: Order[]): Map<string, number> {
+  const byOwner = new Map<string, number>();
+  for (const order of orders) {
+    if (order.status !== "completed") continue;
+    const amounts = netLineAmounts(order);
+    order.lines.forEach((line, index) => {
+      if (line.collaborator_id) byOwner.set(line.collaborator_id, (byOwner.get(line.collaborator_id) || 0) + amounts[index]);
+    });
+  }
+  return byOwner;
+}

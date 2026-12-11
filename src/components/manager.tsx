@@ -20,6 +20,9 @@ const OperationsPanel = dynamic(() => import("./operations-panel"), {
 const Reports = dynamic(() => import("./reports"), {
   loading: () => <div className="skeleton" aria-label="Đang tải báo cáo" />,
 });
+const ConsignmentPanel = dynamic(() => import("./consignment-panel"), {
+  loading: () => <div className="skeleton" aria-label="Đang tải ký gửi" />,
+});
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -42,6 +45,7 @@ import {
   Search,
   Settings as SettingsIcon,
   ShoppingBag,
+  Package,
   SlidersHorizontal,
   Sun,
   Moon,
@@ -68,6 +72,7 @@ import type {
   Checkout,
 } from "@/lib/types";
 import { businessDay, date, expectedCash, money, payroll } from "@/lib/domain";
+import { netLineAmounts } from "@/lib/report-metrics";
 import { SmartMoneyInput } from "./shared/smart-money-input";
 import {
   demoLogin,
@@ -101,11 +106,13 @@ const navigation = [
   { href: "/shift", label: "Ca làm việc", icon: Clock },
   { href: "/reports", label: "Báo cáo", icon: LayoutDashboard, admin: true },
   { href: "/admin/products", label: "Quản lý", icon: SettingsIcon, admin: true },
+  { href: "/collaborator", label: "Ký gửi", icon: Package },
 ];
 
 const adminTabs = [
   { href: "/admin/products", label: "Sản phẩm" },
   { href: "/admin/staff", label: "Nhân sự" },
+  { href: "/admin/consignment", label: "Ký gửi" },
   { href: "/admin/payroll", label: "Bảng lương" },
   { href: "/admin/attendance", label: "Chấm công" },
   { href: "/finance", label: "Thu chi" },
@@ -131,6 +138,8 @@ const titles: Record<string, [string, string]> = {
   "/finance": ["Thu chi", "Rõ ràng trong từng khoản thu, chi."],
   "/admin/settings": ["Cài đặt", "Một không gian làm việc theo cách của bạn."],
   "/profile": ["Tài khoản", "Thông tin hồ sơ và bảo mật của bạn."],
+  "/collaborator": ["Ký gửi của tôi", "Sản phẩm, doanh thu và phí ký gửi."],
+  "/admin/consignment": ["Ký gửi", "Theo dõi sản phẩm và đối soát với cộng tác viên."],
 };
 const paymentNames: Record<Order["payment_method"], string> = {
   cash: "Tiền mặt",
@@ -194,6 +203,7 @@ export default function Manager() {
     | null
   >(null);
   const [editing, setEditing] = useState<Product | Member | null>(null);
+  const [memberRole, setMemberRole] = useState<Member["role"]>("staff");
   const [mobileCart, setMobileCart] = useState(false);
   const [dialog, setDialog] = useState<{
     title: string;
@@ -263,9 +273,12 @@ export default function Manager() {
   }, [path, router]);
   useEffect(() => {
     if (path === "/") {
-      router.replace("/pos");
+      if (data?.user.role) router.replace(data.user.role === "collaborator" ? "/collaborator" : "/pos");
     }
-  }, [path, router]);
+    if (data?.user.role === "collaborator" && !["/", "/collaborator", "/profile", "/login", "/profiles"].includes(path)) router.replace("/collaborator");
+    if (data?.user.role === "staff" && (path.startsWith("/admin") || ["/reports", "/finance", "/collaborator"].includes(path))) router.replace("/pos");
+    if (data?.user.role === "admin" && path === "/collaborator") router.replace("/admin/consignment");
+  }, [path, router, data?.user.role]);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
     update();
@@ -425,7 +438,7 @@ export default function Manager() {
     return null;
   }
   if (path === "/login" || path === "/profiles")
-    return <Login onSuccess={() => router.push("/pos")} />;
+    return <Login onSuccess={() => router.push("/")} />;
   if (loading || !data)
     return (
       <div className="loading-page">
@@ -435,6 +448,9 @@ export default function Manager() {
       </div>
     );
   const admin = data.user.role === "admin";
+  if (data.user.role === "collaborator" && !["/collaborator", "/profile"].includes(path)) return null;
+  if (data.user.role === "staff" && (path.startsWith("/admin") || ["/reports", "/finance", "/collaborator"].includes(path))) return null;
+  if (admin && path === "/collaborator") return null;
   const current = admin
     ? undefined
     : data.shifts.find(
@@ -632,6 +648,8 @@ export default function Manager() {
           active: true,
           color: str("color"),
           kind: str("kind"),
+          sale_type: str("sale_type"),
+          collaborator_id: str("collaborator_id") || null,
         },
       });
     if (modal === "stock")
@@ -890,7 +908,7 @@ export default function Manager() {
         Đến nội dung
       </a>
       <aside className="sidebar">
-        <Link className="brand" href="/pos">
+        <Link className="brand" href={data.user.role === "collaborator" ? "/collaborator" : "/pos"}>
           <div className="brand-symbol">
             <span className="full-logo">InsideOut</span>
             <span className="short-logo">IO</span>
@@ -899,7 +917,7 @@ export default function Manager() {
         <nav>
           {navigation
             .filter(
-              (n) => (!n.admin || admin) && !(admin && n.href === "/shift"),
+              (n) => data.user.role === "collaborator" ? n.href === "/collaborator" : n.href !== "/collaborator" && (!n.admin || admin) && !(admin && n.href === "/shift"),
             )
             .map((n) => (
               <Link
@@ -945,11 +963,11 @@ export default function Manager() {
             <span className="topbar-title">{title[0]}</span>
           </div>
           <div className="top-actions">
-            <button className="sync-button" onClick={() => setModal("queue")}>
+            {data.user.role !== "collaborator" && <button className="sync-button" onClick={() => setModal("queue")}>
               {online ? <CloudCheck size={16} /> : <CloudOff size={16} />}
               {queue.length > 0 && <span>{queue.length} chờ đồng bộ</span>}
               {!online && queue.length === 0 && <span>Mất kết nối</span>}
-            </button>
+            </button>}
             {notifPerm !== "unsupported" && notifPerm !== "granted" && (
               <button
                 className="notif-request-btn"
@@ -1065,11 +1083,12 @@ export default function Manager() {
                 className="primary"
                 onClick={() => {
                   setEditing(null);
+                  setMemberRole("staff");
                   setModal("member");
                 }}
               >
                 <Plus size={17} />
-                Thêm nhân viên
+                Thêm thành viên
               </button>
             ) : null}
           </div>
@@ -1194,6 +1213,7 @@ export default function Manager() {
                           </div>
                           <div className="product-info">
                             <h3>{p.name}</h3>
+                            {p.sale_type === "collaborator" && <span className="product-consignment-label">Ký gửi</span>}
                             <p>{p.variant}</p>
                             <div>
                               <strong>{money(p.price)}</strong>
@@ -1682,6 +1702,7 @@ export default function Manager() {
                                   <ProductArt product={p} small />
                                   <div>
                                     <strong>{p.name}</strong>
+                                    {p.sale_type === "collaborator" && <span className="badge consignment-badge">Ký gửi · {data.members.find(member => member.id === p.collaborator_id)?.name || "Cộng tác viên"}</span>}
                                     <small>
                                       {p.variant}
                                       {!p.active ? " · Đã lưu trữ" : ""}
@@ -1692,7 +1713,7 @@ export default function Manager() {
                               <td className="muted" data-label="SKU">{p.sku}</td>
                               <td className="money" data-label="Giá bán">{money(p.price)}</td>
                               <td className="money muted" data-label="Giá vốn">
-                                {money(p.cost || 0)}
+                                {p.sale_type === "collaborator" ? "—" : money(p.cost || 0)}
                               </td>
                               <td data-label="Tồn kho">
                                 <span
@@ -1765,6 +1786,11 @@ export default function Manager() {
                       salesTotal,
                       data.settings.bonus_percent,
                     );
+                    const consignedSales = sales.filter(o => o.user_id === m.id).reduce((sum, order) => {
+                      const amounts = netLineAmounts(order);
+                      return sum + order.lines.reduce((lineSum, line, index) => lineSum + (line.collaborator_id ? amounts[index] : 0), 0);
+                    }, 0);
+                    const estimatedBonus = Math.round((salesTotal - consignedSales) * data.settings.bonus_percent / 100 + consignedSales * 0.05);
                     return (
                       <section className="panel staff-card" key={m.id}>
                         <div className="staff-card-top">
@@ -1775,14 +1801,14 @@ export default function Manager() {
                             {m.name.split(" ").at(-1)?.[0]}
                           </span>
                           <span className="badge">
-                            {m.role === "admin" ? "Quản lý" : "Nhân viên"}
+                            {m.role === "admin" ? "Quản lý" : m.role === "collaborator" ? "Cộng tác viên" : "Nhân viên"}
                           </span>
                         </div>
                         <h2>{m.name}</h2>
                         <p className="muted">
                           {m.active ? "Đang hoạt động" : "Đã vô hiệu hóa"}
                         </p>
-                        <div className="staff-metrics">
+                        {m.role === "collaborator" ? <div className="staff-metrics"><div><span>Sản phẩm ký gửi</span><strong>{data.products.filter(p => p.collaborator_id === m.id).length}</strong></div><div><span>Phí hằng tháng</span><strong>{money(m.consignment_fee ?? 4000000)}</strong></div></div> : <><div className="staff-metrics">
                           <div>
                             <span>Giờ đã làm</span>
                             <strong>{(pay.minutes / 60).toFixed(1)}h</strong>
@@ -1793,23 +1819,24 @@ export default function Manager() {
                           </div>
                           <div>
                             <span>Lương tạm tính</span>
-                            <strong>{money(pay.total)}</strong>
+                            <strong>{money(pay.base + estimatedBonus)}</strong>
                           </div>
                         </div>
                         <p className="muted small-text">
                           {money(m.hourly_rate)}/giờ +{" "}
                           {data.settings.bonus_percent}% doanh số. Chưa phê
                           duyệt.
-                        </p>
+                        </p></>}
                         <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
                           <button
                             className="secondary full"
                             onClick={() => {
                               setEditing(m);
+                              setMemberRole(m.role);
                               setModal("member");
                             }}
                           >
-                            Thông tin nhân viên
+                            {m.role === "collaborator" ? "Thông tin cộng tác viên" : "Thông tin nhân viên"}
                             <ChevronRight size={15} />
                           </button>
                           {m.id !== data.user.id && (
@@ -1920,6 +1947,7 @@ export default function Manager() {
                 </>
               )}
               {path === "/reports" && <Reports data={data} />}
+              {(path === "/collaborator" || path === "/admin/consignment") && <ConsignmentPanel user={data.user} collaborators={data.members.filter(m => m.role === "collaborator")} />}
               {admin && path.startsWith("/admin") && (
                 <OperationsPanel
                   data={data}
@@ -1948,7 +1976,7 @@ export default function Manager() {
                       <h2>{data.user.name}</h2>
                       <div>
                         <span className="badge">
-                          {admin ? "Quản lý hệ thống" : "Nhân viên bán hàng"}
+                          {admin ? "Quản lý hệ thống" : data.user.role === "collaborator" ? "Cộng tác viên ký gửi" : "Nhân viên bán hàng"}
                         </span>
                       </div>
                     </div>
@@ -1958,7 +1986,7 @@ export default function Manager() {
                     <Field label="Tên hiển thị">
                       <input defaultValue={data.user.name} readOnly disabled />
                     </Field>
-                    <Field label="Mã số nhân viên">
+                    <Field label={data.user.role === "collaborator" ? "Mã hồ sơ" : "Mã số nhân viên"}>
                       <input defaultValue={data.user.id.split("-")[0]} readOnly disabled />
                     </Field>
                   </div>
@@ -1985,10 +2013,10 @@ export default function Manager() {
                         </strong>
                         <p>
                           {notifPerm === "granted"
-                            ? "Bạn sẽ nhận thông báo cho mỗi giao dịch quan trọng."
+                            ? data.user.role === "collaborator" ? "Bạn sẽ nhận thông báo khi sản phẩm ký gửi của mình được bán." : "Bạn sẽ nhận thông báo cho mỗi giao dịch quan trọng."
                             : notifPerm === "denied"
                               ? "Hãy vào Cài đặt trình duyệt → Quyền để bật lại."
-                              : "Nhận thông báo tức thì cho mỗi đơn hàng, ca làm và đồng bộ dữ liệu."}
+                              : data.user.role === "collaborator" ? "Nhận thông báo khi sản phẩm ký gửi của mình được bán." : "Nhận thông báo tức thì cho mỗi đơn hàng, ca làm và đồng bộ dữ liệu."}
                         </p>
                       </div>
                       {notifPerm !== "granted" && notifPerm !== "denied" && (
@@ -2076,6 +2104,7 @@ export default function Manager() {
                   <div className="order-item-row" key={l.product_id}>
                     <div className="order-item-info">
                       <strong>{l.name}</strong>
+                      {l.collaborator_id && <span className="product-consignment-label">Ký gửi</span>}
                       <small>
                         {l.variant ? `${l.variant} — ` : ""}
                         {l.quantity} × {money(l.price)}
@@ -2531,7 +2560,7 @@ export default function Manager() {
               product: editing ? "Chỉnh sửa sản phẩm" : "Thêm sản phẩm",
               stock: "Điều chỉnh tồn kho",
               expense: "Ghi nhận chi phí",
-              member: editing ? "Thông tin nhân viên" : "Thêm nhân viên",
+              member: editing ? "Thông tin hồ sơ" : "Thêm thành viên",
               "shift-open": "Bắt đầu ca làm",
               "shift-close": "Kết ca & đối soát",
               "change-pin": "Đổi mã PIN",
@@ -2554,7 +2583,7 @@ export default function Manager() {
               </>
             )}
             {modal === "product" && (
-              <ProductFields product={editing as Product | null} />
+              <ProductFields product={editing as Product | null} collaborators={data.members.filter((m) => m.role === "collaborator")} />
             )}{" "}
             {modal === "stock" && (
               <>
@@ -2605,24 +2634,26 @@ export default function Manager() {
                   />
                 </Field>
                 <div className="form-grid">
-                  <Field label="Lương theo giờ (₫)">
+                  <Field label="Vai trò">
+                    <select
+                      name="role"
+                      value={memberRole}
+                      onChange={event => setMemberRole(event.target.value as Member["role"])}
+                    >
+                      <option value="staff">Nhân viên</option>
+                      <option value="collaborator">Cộng tác viên ký gửi</option>
+                      <option value="admin">Quản lý</option>
+                    </select>
+                  </Field>
+                  {memberRole === "collaborator" ? <input type="hidden" name="hourly_rate" value="0" /> : <Field label="Lương theo giờ (₫)">
                     <SmartMoneyInput
                       name="hourly_rate"
                       type="number"
                       min="0"
                       required
-                      defaultValue={(editing as Member)?.hourly_rate || 25000}
+                      defaultValue={(editing as Member)?.hourly_rate ?? 25000}
                     />
-                  </Field>
-                  <Field label="Vai trò">
-                    <select
-                      name="role"
-                      defaultValue={(editing as Member)?.role || "staff"}
-                    >
-                      <option value="staff">Nhân viên</option>
-                      <option value="admin">Quản lý</option>
-                    </select>
-                  </Field>
+                  </Field>}
                 </div>
                 {!editing && (
                   <>
@@ -3038,7 +3069,9 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
       else {
         await request("auth/pin", { id: selected.id, pin: value });
       }
-      snapshot().catch(console.error); // Prefetch state in background
+      snapshot().then(s => {
+        if (!isDemo() && getPermission() === "granted") void requestPermission(s.shop_id);
+      }).catch(console.error); // Prefetch state in background
       onSuccess();
     } catch (e) {
       setError((e as Error).message);
@@ -3159,7 +3192,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
                     </div>
                     <strong>{m.name}</strong>
                     <small>
-                      {m.role === "admin" ? "Quản lý" : "Nhân viên"}
+                      {m.role === "admin" ? "Quản lý" : m.role === "collaborator" ? "Cộng tác viên" : "Nhân viên"}
                     </small>
                   </button>
                 ))}

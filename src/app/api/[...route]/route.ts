@@ -173,6 +173,33 @@ async function handler(
     }
     const { client, member, user } = await authenticated();
     const extra = await operationsRoute(route, req, p, { client, member, user }); if (extra) return extra;
+    if (route === "consignment/state" && req.method === "GET") {
+      const owner = req.nextUrl.searchParams.get("owner");
+      const { data, error } = await client.rpc("consignment_state", {
+        p_owner: owner ? z.uuid().parse(owner) : null,
+      });
+      if (error) throw error;
+      return ok(data);
+    }
+    if (route === "consignment/action" && req.method === "POST") {
+      const input = z.object({
+        type: z.enum(["request_fee", "set_fee", "record_spending", "confirm_fee", "request_product_change", "resolve_product_change"]),
+        payload: z.object({
+          collaborator_id: z.uuid().optional(),
+          month: z.iso.date().optional(),
+          amount: z.number().int().min(0).max(1000000000).optional(),
+          note: z.string().trim().min(1).max(500).optional(),
+          product_id: z.uuid().optional(),
+          request_id: z.uuid().optional(),
+        }),
+      }).parse(p);
+      const { data, error } = await client.rpc("consignment_command", {
+        p_type: input.type,
+        p: input.payload,
+      });
+      if (error) throw error;
+      return ok(data);
+    }
     if (route === "state" && req.method === "GET") {
       const { data, error } = await client.rpc("manager_state");
       if (error) throw error;
@@ -198,7 +225,7 @@ async function handler(
             name: z.string().trim().min(1).max(100),
             pin: z.string().regex(/^\d{4,6}$/),
             hourly_rate: z.number().int().min(0).max(10000000),
-            role: z.enum(["admin", "staff"]),
+            role: z.enum(["admin", "staff", "collaborator"]),
           })
           .parse(command.payload);
         // Start hashing PIN concurrently with createUser network call
@@ -242,14 +269,22 @@ async function handler(
           shop_id: z.string().uuid()
         })
         .parse(p);
+      if (input.shop_id !== member.shop_id) throw Error("FORBIDDEN");
       const service = supabase(undefined, true);
       const { error } = await service.from("push_subscriptions").upsert({
         user_id: user.id,
-        shop_id: input.shop_id,
+        shop_id: member.shop_id,
         endpoint: input.endpoint,
         p256dh: input.p256dh,
         auth: input.auth
       }, { onConflict: "endpoint" });
+      if (error) throw error;
+      return ok({ ok: true });
+    }
+    if (route === "push/unsubscribe" && req.method === "POST") {
+      const input = z.object({ endpoint: z.url() }).parse(p);
+      const { error } = await supabase(undefined, true).from("push_subscriptions")
+        .delete().eq("endpoint", input.endpoint).eq("user_id", user.id).eq("shop_id", member.shop_id);
       if (error) throw error;
       return ok({ ok: true });
     }

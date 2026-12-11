@@ -1,10 +1,11 @@
-export type Role = "admin" | "staff";
+export type Role = "admin" | "staff" | "collaborator";
 export type Member = {
   id: string;
   name: string;
   role: Role;
   active: boolean;
   hourly_rate: number;
+  consignment_fee?: number;
   color: string;
   avatar_url?: string;
 };
@@ -19,6 +20,8 @@ export type Product = {
   active: boolean;
   color: string;
   kind: string;
+  sale_type?: "shop" | "collaborator";
+  collaborator_id?: string | null;
   cost?: number;
   image_url?: string;
 };
@@ -28,6 +31,7 @@ export type Line = {
   variant: string;
   price: number;
   quantity: number;
+  collaborator_id?: string | null;
 };
 export type Order = {
   id: string;
@@ -104,11 +108,19 @@ export type Snapshot = {
   pay_rules?: PayRule[];
   payroll_periods?: PayrollPeriod[];
   devices?: Device[];
+  consignment_fees?: (ConsignmentFee & { collaborator_id: string })[];
+  collaborator_spending?: (CollaboratorSpending & { collaborator_id: string })[];
+  consignment_requests?: (ConsignmentRequest & { collaborator_id: string })[];
 };
 export type PayRule={id:string;user_id:string;effective_at:string;hourly_rate:number;bonus_percent:number};
 export type PayrollLine={user_id:string;name:string;minutes:number;base:number;sales:number;bonus:number;adjustment:number;note:string;total:number};
 export type PayrollPeriod={id:string;start_date:string;end_date:string;status:'approved'|'paid';approved_at:string;paid_at:string|null;lines:PayrollLine[]};
 export type Device={id:string;label:string;expires_at:string;revoked_at:string|null};
+export type ConsignmentSale={product_id:string;name:string;variant:string;quantity:number;amount:number;created_at:string;order_number:string};
+export type ConsignmentFee={id:string;month:string;amount:number;requested_at:string|null;paid_at:string|null};
+export type CollaboratorSpending={id:string;amount:number;note:string;created_at:string};
+export type ConsignmentRequest={id:string;product_id:string;note:string;created_at:string;resolved_at:string|null};
+export type ConsignmentState={owner:Member;products:Product[];revenue:number;units_sold:number;product_sales:{product_id:string;units:number;revenue:number}[];sales:ConsignmentSale[];spending:CollaboratorSpending[];fees:ConsignmentFee[];requests:ConsignmentRequest[]};
 export type Command = { type: string; payload: Record<string, unknown> };
 export type Checkout = {
   id: string;

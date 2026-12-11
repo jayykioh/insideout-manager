@@ -1,14 +1,31 @@
 "use client";
-import type { Product } from "@/lib/types";
+import { useState } from "react";
+import type { Member, Product } from "@/lib/types";
 import { Field } from "@/components/ui";
 import { SmartMoneyInput } from "./smart-money-input";
 
-export function ProductFields({ product: p }: { product: Product | null }) {
+export function ProductFields({ product: p, collaborators }: { product: Product | null; collaborators: Member[] }) {
+  const [saleType, setSaleType] = useState(p?.sale_type || "shop");
   return (
     <>
       <Field label="Tên sản phẩm">
         <input name="name" required maxLength={120} defaultValue={p?.name} />
       </Field>
+      <div className="form-grid consignment-source-fields">
+        <Field label="Nguồn hàng">
+          <select name="sale_type" value={saleType} onChange={(event) => setSaleType(event.target.value as "shop" | "collaborator")}>
+            <option value="shop">Của cửa hàng</option>
+            <option value="collaborator">Hàng ký gửi</option>
+          </select>
+        </Field>
+        {saleType === "collaborator" && <Field label="Cộng tác viên ký gửi">
+          <select name="collaborator_id" required defaultValue={p?.collaborator_id || ""}>
+            <option value="">Chọn cộng tác viên</option>
+            {collaborators.filter((member) => member.active || member.id === p?.collaborator_id).map((member) =>
+              <option key={member.id} value={member.id}>{member.name}</option>)}
+          </select>
+        </Field>}
+      </div>
       <div className="form-grid">
         <Field label="SKU">
           <input name="sku" required defaultValue={p?.sku} />
@@ -35,13 +52,13 @@ export function ProductFields({ product: p }: { product: Product | null }) {
           </select>
         </Field>
       </div>
-      <div className="form-grid">
+      <div className={saleType === "collaborator" ? "form-grid consignment-price-row" : "form-grid"}>
         <Field label="Giá bán (₫)">
           <SmartMoneyInput name="price" type="number" min="0" required defaultValue={p?.price} />
         </Field>
-        <Field label="Giá vốn (₫)">
+        {saleType === "shop" ? <Field label="Giá vốn (₫)">
           <SmartMoneyInput name="cost" type="number" min="0" required defaultValue={p?.cost} />
-        </Field>
+        </Field> : <input type="hidden" name="cost" value="0" />}
         <Field label={p ? "Tồn kho (điều chỉnh riêng)" : "Tồn kho ban đầu"}>
           <input name="stock" type="number" min="0" readOnly={!!p} defaultValue={p?.stock || 0} />
         </Field>

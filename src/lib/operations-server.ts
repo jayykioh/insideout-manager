@@ -46,10 +46,15 @@ export async function operationsRoute(route:string,req:NextRequest,p:Record<stri
   const service=supabase(undefined,true);
 
   // 1. Verify target + check orders + check shifts — all 3 queries in parallel
-  const [targetRes,orderRes,shiftRes]=await Promise.all([
-    service.from('members').select('id,name').eq('id',input.id).eq('shop_id',member.shop_id).single(),
+  const [targetRes,orderRes,shiftRes,productRes,consignmentSaleRes,feeRes,spendingRes,requestRes]=await Promise.all([
+    service.from('members').select('id,name,role').eq('id',input.id).eq('shop_id',member.shop_id).single(),
     service.from('orders').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('user_id',input.id),
     service.from('shifts').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('user_id',input.id),
+    service.from('products').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('collaborator_id',input.id),
+    service.from('order_items').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('collaborator_id',input.id),
+    service.from('consignment_fees').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('collaborator_id',input.id),
+    service.from('collaborator_spending').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('collaborator_id',input.id),
+    service.from('consignment_requests').select('id',{count:'exact',head:true}).eq('shop_id',member.shop_id).eq('collaborator_id',input.id),
   ]);
   if(targetRes.error||!targetRes.data)throw Error('Không tìm thấy nhân viên trong cửa hàng này.');
   const target=targetRes.data;
@@ -57,6 +62,8 @@ export async function operationsRoute(route:string,req:NextRequest,p:Record<stri
     throw Error(`Nhân viên ${target.name} có ${orderRes.count} đơn hàng trong lịch sử. Hãy vô hiệu hóa tài khoản thay vì xóa để giữ dữ liệu tài chính.`);
   if(shiftRes.count&&shiftRes.count>0)
     throw Error(`Nhân viên ${target.name} có ${shiftRes.count} ca làm việc. Hãy vô hiệu hóa tài khoản thay vì xóa để giữ dữ liệu chấm công.`);
+  if([productRes,consignmentSaleRes,feeRes,spendingRes,requestRes].some(result=>result.error||result.count&&result.count>0))
+    throw Error(`Cộng tác viên ${target.name} có dữ liệu ký gửi. Hãy vô hiệu hóa tài khoản để giữ lịch sử đối soát.`);
 
   // 2. Clean public schema rows in parallel
   await Promise.all([

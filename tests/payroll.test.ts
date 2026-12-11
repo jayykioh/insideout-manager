@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {seed,reduceCommand,STAFF} from '../src/lib/demo';
+import {seed,reduceCommand,STAFF,COLLABORATOR} from '../src/lib/demo';
 import {calculatePeriod,periodBounds} from '../src/lib/payroll';
 function worked(){
  const s=seed();
@@ -10,6 +10,13 @@ function worked(){
 test('effective rates split a single shift without retroactively changing earlier hours',()=>{
  const s=reduceCommand(worked(),{type:'pay_rule',payload:{user_id:STAFF,effective_at:'2026-09-10T02:00:00Z',hourly_rate:30000,bonus_percent:2}});
  assert.equal(calculatePeriod(s,'2026-09-10','2026-09-10').find(l=>l.user_id===STAFF)?.base,55000);
+});
+test('consigned sales pay the seller 5% of the discounted item amount',()=>{
+ const s=worked();
+ s.orders=[{id:crypto.randomUUID(),number:'IO-00001',user_id:STAFF,shift_id:s.shifts[0].id,created_at:'2026-09-10T01:30:00Z',total:300000,cash:300000,transfer:0,card:0,payment_method:'cash',discount:50000,note:'',status:'completed',lines:[{product_id:s.products[0].id,name:'Áo ký gửi',variant:'Đen / M',price:350000,quantity:1,collaborator_id:COLLABORATOR}]}];
+ const lines=calculatePeriod(s,'2026-09-10','2026-09-10');
+ assert.equal(lines.find(line=>line.user_id===STAFF)?.bonus,15000);
+ assert.equal(lines.some(line=>line.user_id===COLLABORATOR),false);
 });
 test('approved payroll freezes adjustments and prevents overlapping approval',()=>{
  const source=worked();

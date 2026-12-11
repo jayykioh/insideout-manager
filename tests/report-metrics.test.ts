@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Order } from "../src/lib/types";
-import { netLineAmounts, productSalesAfterDiscount } from "../src/lib/report-metrics";
+import { consignmentRevenueByOwner, netLineAmounts, productSalesAfterDiscount } from "../src/lib/report-metrics";
 
 function order(overrides: Partial<Order> = {}): Order {
   return {
@@ -58,4 +58,11 @@ test("cancelled sales are excluded and archived product lines remain visible", (
     order({ id: "order-2", status: "cancelled", total: 1_600_000, discount: 0 }),
   ]);
   assert.deepEqual(sales.map((item) => [item.productId, item.quantity, item.revenue]), [["tenace", 1, 1_550_000]]);
+});
+test("consigned revenue uses paid amounts and remains with the owner at sale time", () => {
+  const sold = order({lines:[{product_id:"tenace",name:"Áo Tenace",variant:"M",price:1_600_000,quantity:1,collaborator_id:"owner-a"}]});
+  const byOwner = consignmentRevenueByOwner([sold, order({id:"cancelled",status:"cancelled",lines:[{...sold.lines[0],collaborator_id:"owner-b"}]})]);
+  assert.equal(byOwner.get("owner-a"),1_550_000);
+  assert.equal(byOwner.has("owner-b"),false);
+  assert.equal(byOwner.get("owner-a")! - Math.round(byOwner.get("owner-a")! * 0.05),1_472_500);
 });
