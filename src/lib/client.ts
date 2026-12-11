@@ -124,9 +124,29 @@ export async function saveConsignmentProduct(payload: unknown) {
   const existing=s.products.find(p=>p.id===input.id);
   if(input.id && existing?.collaborator_id!==actor.id) throw Error("Sản phẩm không thuộc tài khoản này.");
   if(s.products.some(p=>p.sku===input.sku&&p.id!==input.id)) throw Error("SKU đã tồn tại.");
+  const id=existing?.id || crypto.randomUUID();
   if(existing) Object.assign(existing,{...input,stock:existing.stock});
-  else s.products.unshift({...input,id:crypto.randomUUID(),sale_type:"collaborator",collaborator_id:actor.id} as Product);
+  else s.products.unshift({...input,id,sale_type:"collaborator",collaborator_id:actor.id} as Product);
   await store.put("kv",s,"demo");
+  return {id};
+}
+export async function uploadConsignmentPhoto(id:string,file:File) {
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>5*1024*1024)throw Error('Chọn ảnh JPG, PNG hoặc WebP tối đa 5 MB.');
+  const bitmap=await createImageBitmap(file);
+  const canvas=document.createElement('canvas');canvas.width=800;canvas.height=800;
+  const side=Math.min(bitmap.width,bitmap.height);
+  canvas.getContext('2d')!.drawImage(bitmap,(bitmap.width-side)/2,(bitmap.height-side)/2,side,side,0,0,800,800);bitmap.close();
+  if(isDemo()){
+    const store=await db();const s:Snapshot=await store.get('kv','demo');
+    const actor=s.members.find(m=>m.id===sessionStorage.getItem('io-user')&&m.active);
+    const product=s.products.find(p=>p.id===id&&p.collaborator_id===actor?.id);
+    if(actor?.role!=='collaborator'||!product)throw Error('FORBIDDEN');
+    product.image_url=canvas.toDataURL('image/webp',.85);await store.put('kv',s,'demo');return;
+  }
+  const blob=await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Không xử lý được ảnh.')),'image/webp',.85));
+  const body=new FormData();body.set('id',id);body.set('kind','product');body.set('file',blob,'image.webp');
+  const response=await fetch('/api/assets',{method:'POST',body});const result=await response.json();
+  if(!response.ok)throw Error(result.error || 'Không tải được ảnh.');
 }
 export async function adjustConsignmentStock(product_id:string,quantity:number,reason:string) {
   if(!isDemo()) return request("consignment/stock",{product_id,quantity,reason});

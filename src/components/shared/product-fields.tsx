@@ -9,7 +9,7 @@ export function ProductFields({ product: p, collaborators, own = false }: { prod
   return (
     <>
       <Field label="Tên sản phẩm">
-        <input name="name" required maxLength={120} defaultValue={p?.name} />
+        <input name="name" required maxLength={120} placeholder="Ví dụ: Áo Tenace" defaultValue={p?.name} />
       </Field>
       {!own && <div className="form-grid consignment-source-fields">
         <Field label="Nguồn hàng">
@@ -28,7 +28,7 @@ export function ProductFields({ product: p, collaborators, own = false }: { prod
       </div>}
       <div className="form-grid">
         <Field label="SKU">
-          <input name="sku" required defaultValue={p?.sku} />
+          <input name="sku" required maxLength={40} placeholder="Ví dụ: TNC-001" defaultValue={p?.sku} />
         </Field>
         <Field label="Danh mục">
           <select name="category" defaultValue={p?.category || "Áo thun"}>
@@ -54,7 +54,7 @@ export function ProductFields({ product: p, collaborators, own = false }: { prod
       </div>
       <div className={saleType === "collaborator" ? "form-grid consignment-price-row" : "form-grid"}>
         <Field label="Giá bán (₫)">
-          <SmartMoneyInput name="price" type="number" min="0" required defaultValue={p?.price} />
+          <SmartMoneyInput name="price" type="number" min="0" placeholder="Nhập giá bán" required defaultValue={p?.price} />
         </Field>
         {saleType === "shop" ? <Field label="Giá vốn (₫)">
           <SmartMoneyInput name="cost" type="number" min="0" required defaultValue={p?.cost} />

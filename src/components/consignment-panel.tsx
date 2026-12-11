@@ -3,12 +3,13 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Bell, Package, ReceiptText } from "lucide-react";
 import Link from "next/link";
-import { consignmentAction, consignmentState, saveConsignmentProduct, adjustConsignmentStock } from "@/lib/client";
+import { consignmentAction, consignmentState, saveConsignmentProduct, adjustConsignmentStock, uploadConsignmentPhoto } from "@/lib/client";
 import { money, date } from "@/lib/domain";
 import type { ConsignmentState, Member, Product } from "@/lib/types";
 import { SmartMoneyInput } from "./shared/smart-money-input";
-import { Modal } from "./ui";
+import { Modal, ProductArt } from "./ui";
 import { ProductFields } from "./shared/product-fields";
+import { ProductPhotoInput } from "./shared/product-photo-input";
 
 export default function ConsignmentPanel({
   user,
@@ -29,6 +30,8 @@ export default function ConsignmentPanel({
   const [editing, setEditing] = useState<Product | null | undefined>(undefined);
   const [stockProduct, setStockProduct] = useState<Product | null>(null);
   const [modalError, setModalError] = useState("");
+  const [photo,setPhoto]=useState<File|null>(null);
+  const [savedProductId,setSavedProductId]=useState<string|undefined>();
   const monthParts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Ho_Chi_Minh",
     year: "numeric",
@@ -132,7 +135,11 @@ export default function ConsignmentPanel({
     event.preventDefault();setBusy(true);setModalError("");
     const fields=new FormData(event.currentTarget);
     try {
-      await saveConsignmentProduct({id:editing?.id,name:fields.get("name"),sku:fields.get("sku"),category:fields.get("category"),variant:fields.get("variant"),kind:fields.get("kind"),color:fields.get("color"),price:Number(fields.get("price")),stock:Number(fields.get("stock")),active:fields.get("active")==="on"});
+      const saved=await saveConsignmentProduct({id:savedProductId || editing?.id,name:fields.get("name"),sku:fields.get("sku"),category:fields.get("category"),variant:fields.get("variant"),kind:fields.get("kind"),color:fields.get("color"),price:Number(fields.get("price")),stock:Number(fields.get("stock")),active:fields.get("active")==="on"});
+      setSavedProductId(saved.id);
+      if(photo){
+        try {await uploadConsignmentPhoto(saved.id,photo);} catch(e){setState(await consignmentState());throw Error(`Sản phẩm đã lưu. Ảnh chưa tải được: ${(e as Error).message} Bấm lưu để thử lại.`);}
+      }
       setState(await consignmentState());setEditing(undefined);setNotice("Đã lưu sản phẩm.");
     } catch(e) {setModalError((e as Error).message);} finally {setBusy(false);}
   };
@@ -285,7 +292,7 @@ export default function ConsignmentPanel({
               <div className="consignment-section-heading">
                 <Package size={18} />
                 <h3>Sản phẩm của {admin ? state.owner.name : "bạn"}</h3>
-                {!admin && <button className="primary" onClick={() => {setModalError("");setEditing(null);}}>Thêm sản phẩm</button>}
+                {!admin && <button className="primary" onClick={() => {setModalError("");setPhoto(null);setSavedProductId(undefined);setEditing(null);}}>Thêm sản phẩm</button>}
               </div>
               {state.products.length ? (
                 <div className="consignment-product-list">
@@ -293,11 +300,14 @@ export default function ConsignmentPanel({
                     const sold = productSales.get(product.id);
                     return (
                       <div key={product.id} className="consignment-product">
-                        <div>
+                        <div className="consignment-product-identity">
+                          <ProductArt product={product} small />
+                          <div>
                           <strong>{product.name}</strong>
                           <span>
                             {product.sku} · {product.variant}
                           </span>
+                          </div>
                         </div>
                         <div>
                           <span className="badge">Ký gửi</span>
@@ -308,7 +318,7 @@ export default function ConsignmentPanel({
                           <span>Đã bán {sold?.units || 0}</span>
                           <span>Thực thu {money(sold?.revenue || 0)}</span>
                         </div>
-                        {!admin && <div className="consignment-product-actions"><button className="secondary" onClick={() => { setModalError(""); setEditing(product); }}>Sửa sản phẩm</button><button className="text-button" onClick={() => { setModalError(""); setStockProduct(product); }}>Điều chỉnh tồn</button></div>}
+                        {!admin && <div className="consignment-product-actions"><button className="secondary" onClick={() => { setModalError("");setPhoto(null);setSavedProductId(undefined); setEditing(product); }}>Sửa sản phẩm</button><button className="text-button" onClick={() => { setModalError(""); setStockProduct(product); }}>Điều chỉnh tồn</button></div>}
                       </div>
                     );
                   })}
@@ -431,6 +441,7 @@ export default function ConsignmentPanel({
       )}
       {editing !== undefined && <Modal title={editing ? "Sửa sản phẩm" : "Thêm sản phẩm ký gửi"} close={() => {if(!busy)setEditing(undefined);}}>
         <form className="stack-form" onSubmit={saveProduct}>
+          <ProductPhotoInput product={editing} onChange={setPhoto} disabled={busy} />
           <ProductFields product={editing} collaborators={[]} own />
           <label className="consignment-active"><input type="checkbox" name="active" defaultChecked={editing?.active ?? true} />Đang bán</label>
           {modalError && <p className="form-error" role="alert">{modalError}</p>}
