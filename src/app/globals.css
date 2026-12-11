@@ -6818,3 +6818,18 @@ body:has(dialog[open]) {
 @media (min-width: 700px) { .checkpoint-form { grid-template-columns: repeat(3,minmax(0,1fr)); } .checkpoint-note-field, .checkpoint-form-blocked, .checkpoint-form button { grid-column: 1/-1; } }
 @media (max-width: 370px) { .checkpoint-balances { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 370px) { .consignment-metrics { grid-template-columns: minmax(0, 1fr); } .consignment-fee button { width: 100%; } }
+.consignment-section-heading { flex-wrap: wrap; }
+.consignment-section-heading > button { margin-left: auto; min-height: 44px; }
+.consignment-product-actions { grid-column: 1/-1; display: flex; flex-wrap: wrap; gap: 8px; }
+.consignment-product-actions button { min-height: 44px; }
+.consignment-active { display: flex; align-items: center; gap: 8px; }
+.consignment-active input { width: 20px; height: 20px; }
+.consignment-sale-row { display: flex; justify-content: space-between; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); }
+.consignment-sale-row > div { display: grid; gap: 4px; min-width: 0; }
+.consignment-sale-row span { color: var(--consignment-secondary); font-size: 12px; }
+.consignment-sale-row strong { font-size: 14px; overflow-wrap: anywhere; }
+.consignment-sale-row > strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.consignment-pagination { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 14px; }
+.consignment-pagination button { min-height: 44px; }
+.consignment-pagination span { font-size: 12px; }
+@media (max-width: 370px) { .consignment-sale-row { flex-direction: column; gap: 6px; } }

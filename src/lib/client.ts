@@ -3,6 +3,8 @@ import { seed, reduceCommand, staffSnapshot } from "./demo";
 import type { Snapshot, Command, Member, Checkout, ConsignmentState, ConsignmentFee, CollaboratorSpending } from "./types";
 import { netLineAmounts } from "./report-metrics";
 import { unsubscribeFromPush } from "./notifications";
+import { consignmentProductSchema } from "./domain";
+import type { Product, ConsignmentSalesPage } from "./types";
 const db = () =>
   openDB("insideout-v1", 1, {
     upgrade(db) {
@@ -101,11 +103,38 @@ export async function consignmentState(ownerId?: string): Promise<ConsignmentSta
   if (!actor || !owner || (actor.role !== "admin" && actor.id !== owner.id)) throw Error("FORBIDDEN");
   const sales = s.orders.filter(o => o.status === "completed").flatMap(o => {
     const allocated = netLineAmounts(o);
-    return o.lines.flatMap((line, index) => line.collaborator_id === owner.id ? [{product_id:line.product_id,name:line.name,variant:line.variant,quantity:line.quantity,amount:allocated[index],created_at:o.created_at,order_number:o.number}] : []);
+    return o.lines.flatMap((line, index) => (line.collaborator_id || s.products.find(p => p.id === line.product_id)?.collaborator_id) === owner.id ? [{product_id:line.product_id,name:line.name,variant:line.variant,quantity:line.quantity,amount:allocated[index],created_at:o.created_at,order_number:o.number,seller_id:o.user_id,seller_name:s.members.find(m=>m.id===o.user_id)?.name || "Nhân viên cũ"}] : []);
   }).sort((a,b) => b.created_at.localeCompare(a.created_at));
   const productSales = new Map<string,{product_id:string;units:number;revenue:number}>();
   for (const sale of sales) { const item = productSales.get(sale.product_id) || {product_id:sale.product_id,units:0,revenue:0}; item.units += sale.quantity; item.revenue += sale.amount; productSales.set(sale.product_id,item); }
-  return {owner,products:s.products.filter(p => p.collaborator_id === owner.id),revenue:sales.reduce((n,x) => n+x.amount,0),units_sold:sales.reduce((n,x) => n+x.quantity,0),product_sales:[...productSales.values()],sales:sales.slice(0,100),spending:(s.collaborator_spending || []).filter(x => x.collaborator_id === owner.id),fees:(s.consignment_fees || []).filter(x => x.collaborator_id === owner.id),requests:(s.consignment_requests || []).filter(x => x.collaborator_id === owner.id)};
+  return {owner,products:s.products.filter(p => p.collaborator_id === owner.id),revenue:sales.reduce((n,x) => n+x.amount,0),units_sold:sales.reduce((n,x) => n+x.quantity,0),product_sales:[...productSales.values()],sales,spending:(s.collaborator_spending || []).filter(x => x.collaborator_id === owner.id),fees:(s.consignment_fees || []).filter(x => x.collaborator_id === owner.id),requests:(s.consignment_requests || []).filter(x => x.collaborator_id === owner.id)};
+}
+export async function consignmentSales(offset = 0): Promise<ConsignmentSalesPage> {
+  if (!isDemo()) return request(`consignment/sales?offset=${offset}`);
+  const state = await consignmentState();
+  return {total:state.sales.length,sales:state.sales.slice(offset,offset+25)};
+}
+export async function saveConsignmentProduct(payload: unknown) {
+  const input = consignmentProductSchema.parse(payload);
+  if (!isDemo()) return request("consignment/product",input);
+  const store = await db();
+  const s: Snapshot = (await store.get("kv","demo")) || seed();
+  const actor=s.members.find(m=>m.id===sessionStorage.getItem("io-user")&&m.active);
+  if (actor?.role!=="collaborator") throw Error("FORBIDDEN");
+  const existing=s.products.find(p=>p.id===input.id);
+  if(input.id && existing?.collaborator_id!==actor.id) throw Error("Sản phẩm không thuộc tài khoản này.");
+  if(s.products.some(p=>p.sku===input.sku&&p.id!==input.id)) throw Error("SKU đã tồn tại.");
+  if(existing) Object.assign(existing,{...input,stock:existing.stock});
+  else s.products.unshift({...input,id:crypto.randomUUID(),sale_type:"collaborator",collaborator_id:actor.id} as Product);
+  await store.put("kv",s,"demo");
+}
+export async function adjustConsignmentStock(product_id:string,quantity:number,reason:string) {
+  if(!isDemo()) return request("consignment/stock",{product_id,quantity,reason});
+  const store=await db();const s:Snapshot=await store.get("kv","demo");
+  const actor=s.members.find(m=>m.id===sessionStorage.getItem("io-user")&&m.active);
+  const p=s.products.find(p=>p.id===product_id&&p.collaborator_id===actor?.id);
+  if(actor?.role!=="collaborator"||!p||!Number.isInteger(quantity)||quantity===0||p.stock+quantity<0||!reason.trim())throw Error("Điều chỉnh không hợp lệ.");
+  p.stock+=quantity;await store.put("kv",s,"demo");
 }
 export async function consignmentAction(type:"request_fee"|"set_fee"|"record_spending"|"confirm_fee"|"request_product_change"|"resolve_product_change",payload:{collaborator_id?:string;month?:string;amount?:number;note?:string;product_id?:string;request_id?:string}) {
   if (!isDemo()) return request("consignment/action",{type,payload});

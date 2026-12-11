@@ -110,8 +110,10 @@ const navigation = [
   { href: "/reports", label: "Báo cáo", icon: LayoutDashboard, admin: true },
   { href: "/admin/products", label: "Quản lý", icon: SettingsIcon, admin: true },
   { href: "/collaborator", label: "Ký gửi", icon: Package },
+  { href: "/collaborator/reports", label: "Báo cáo", icon: LayoutDashboard },
 ];
 
+const CollaboratorReports = dynamic(() => import("./collaborator-reports"));
 const adminTabs = [
   { href: "/admin/products", label: "Sản phẩm" },
   { href: "/admin/staff", label: "Nhân sự" },
@@ -142,6 +144,7 @@ const titles: Record<string, [string, string]> = {
   "/finance": ["Thu chi", "Rõ ràng trong từng khoản thu, chi."],
   "/admin/settings": ["Cài đặt", "Một không gian làm việc theo cách của bạn."],
   "/profile": ["Tài khoản", "Thông tin hồ sơ và bảo mật của bạn."],
+  "/collaborator/reports": ["Báo cáo ký gửi", "Doanh thu và lịch sử người bán sản phẩm của bạn."],
   "/collaborator": ["Ký gửi của tôi", "Sản phẩm, doanh thu và phí ký gửi."],
   "/admin/consignment": ["Ký gửi", "Theo dõi sản phẩm và đối soát với cộng tác viên."],
   "/admin/reconciliation": ["Đối chiếu số dư", "Chốt tiền mặt và tiền tech theo từng mốc."],
@@ -280,9 +283,9 @@ export default function Manager() {
     if (path === "/") {
       if (data?.user.role) router.replace(data.user.role === "collaborator" ? "/collaborator" : "/pos");
     }
-    if (data?.user.role === "collaborator" && !["/", "/collaborator", "/profile", "/login", "/profiles"].includes(path)) router.replace("/collaborator");
-    if (data?.user.role === "staff" && (path.startsWith("/admin") || ["/reports", "/finance", "/collaborator"].includes(path))) router.replace("/pos");
-    if (data?.user.role === "admin" && path === "/collaborator") router.replace("/admin/consignment");
+    if (data?.user.role === "collaborator" && !["/", "/collaborator", "/collaborator/reports", "/profile", "/login", "/profiles"].includes(path)) router.replace("/collaborator");
+    if (data?.user.role === "staff" && (path.startsWith("/admin") || (["/reports", "/finance"].includes(path) || path.startsWith("/collaborator")))) router.replace("/pos");
+    if (data?.user.role === "admin" && path.startsWith("/collaborator")) router.replace("/admin/consignment");
   }, [path, router, data?.user.role]);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -453,9 +456,9 @@ export default function Manager() {
       </div>
     );
   const admin = data.user.role === "admin";
-  if (data.user.role === "collaborator" && !["/collaborator", "/profile"].includes(path)) return null;
-  if (data.user.role === "staff" && (path.startsWith("/admin") || ["/reports", "/finance", "/collaborator"].includes(path))) return null;
-  if (admin && path === "/collaborator") return null;
+  if (data.user.role === "collaborator" && !["/collaborator", "/collaborator/reports", "/profile"].includes(path)) return null;
+  if (data.user.role === "staff" && (path.startsWith("/admin") || (["/reports", "/finance"].includes(path) || path.startsWith("/collaborator")))) return null;
+  if (admin && path.startsWith("/collaborator")) return null;
   const current = admin
     ? undefined
     : data.shifts.find(
@@ -923,7 +926,7 @@ export default function Manager() {
         <nav>
           {navigation
             .filter(
-              (n) => data.user.role === "collaborator" ? n.href === "/collaborator" : n.href !== "/collaborator" && (!n.admin || admin) && !(admin && n.href === "/shift"),
+              (n) => data.user.role === "collaborator" ? n.href.startsWith("/collaborator") : !n.href.startsWith("/collaborator") && (!n.admin || admin) && !(admin && n.href === "/shift"),
             )
             .map((n) => (
               <Link
@@ -1953,6 +1956,7 @@ export default function Manager() {
                 </>
               )}
               {path === "/reports" && <Reports data={data} />}
+              {path === "/collaborator/reports" && <CollaboratorReports />}
               {(path === "/collaborator" || path === "/admin/consignment") && <ConsignmentPanel user={data.user} collaborators={data.members.filter(m => m.role === "collaborator")} />}
               {path === "/admin/reconciliation" && <ReconciliationPanel />}
               {admin && path.startsWith("/admin") && (

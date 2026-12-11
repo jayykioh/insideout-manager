@@ -4,14 +4,14 @@ import type { Member, Product } from "@/lib/types";
 import { Field } from "@/components/ui";
 import { SmartMoneyInput } from "./smart-money-input";
 
-export function ProductFields({ product: p, collaborators }: { product: Product | null; collaborators: Member[] }) {
-  const [saleType, setSaleType] = useState(p?.sale_type || "shop");
+export function ProductFields({ product: p, collaborators, own = false }: { product: Product | null; collaborators: Member[]; own?: boolean }) {
+  const [saleType, setSaleType] = useState(own ? "collaborator" : p?.sale_type || "shop");
   return (
     <>
       <Field label="Tên sản phẩm">
         <input name="name" required maxLength={120} defaultValue={p?.name} />
       </Field>
-      <div className="form-grid consignment-source-fields">
+      {!own && <div className="form-grid consignment-source-fields">
         <Field label="Nguồn hàng">
           <select name="sale_type" value={saleType} onChange={(event) => setSaleType(event.target.value as "shop" | "collaborator")}>
             <option value="shop">Của cửa hàng</option>
@@ -25,7 +25,7 @@ export function ProductFields({ product: p, collaborators }: { product: Product 
               <option key={member.id} value={member.id}>{member.name}</option>)}
           </select>
         </Field>}
-      </div>
+      </div>}
       <div className="form-grid">
         <Field label="SKU">
           <input name="sku" required defaultValue={p?.sku} />

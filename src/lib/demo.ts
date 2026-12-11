@@ -236,6 +236,11 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
       const old = s.products.find((x) => x.id === product.id);
       if (old) Object.assign(old, { ...product, stock: old.stock });
       else s.products.unshift({ ...product, id: crypto.randomUUID() });
+      if (product.collaborator_id && product.id) {
+        for (const order of s.orders) for (const line of order.lines) {
+          if (line.product_id === product.id && !line.collaborator_id) line.collaborator_id = product.collaborator_id;
+        }
+      }
       audit("product", product.name);
       break;
     }

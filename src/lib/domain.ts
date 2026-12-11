@@ -76,6 +76,18 @@ export const productSchema = z.object({
   if ((product.sale_type === "collaborator") !== Boolean(product.collaborator_id))
     ctx.addIssue({ code: "custom", message: "Chọn cộng tác viên cho hàng ký gửi." });
 });
+export const consignmentProductSchema = z.object({
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(120),
+  sku: z.string().trim().min(1).max(40),
+  category: z.string().trim().min(1).max(100),
+  variant: z.string().trim().min(1).max(100),
+  price: amount,
+  stock: z.number().int().min(0).max(999999),
+  active: z.boolean(),
+  color: z.string().regex(/^#[0-9a-f]{6}$/i),
+  kind: z.enum(["tee", "hoodie", "pants", "bag", "cap"]),
+});
 export const settingsSchema = z.object({
   name: z.string().trim().min(1).max(100),
   address: z.string().max(200),

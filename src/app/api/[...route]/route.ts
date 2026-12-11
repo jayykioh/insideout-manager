@@ -5,7 +5,7 @@ import { randomBytes } from "node:crypto";
 import { hash } from "bcryptjs";
 import { z } from "zod";
 import { supabase, authenticated, saveSession } from "@/lib/server";
-import { checkoutSchema, productSchema, settingsSchema } from "@/lib/domain";
+import { checkoutSchema, productSchema, settingsSchema, consignmentProductSchema } from "@/lib/domain";
 export const dynamic = "force-dynamic";
 
 const ok = (data: unknown) =>
@@ -198,6 +198,31 @@ async function handler(
       const { data, error } = await client.rpc("consignment_state", {
         p_owner: owner ? z.uuid().parse(owner) : null,
       });
+      if (error) throw error;
+      return ok(data);
+    }
+    if (route === "consignment/sales" && req.method === "GET") {
+      const owner = req.nextUrl.searchParams.get("owner");
+      const offset = z.coerce.number().int().min(0).parse(req.nextUrl.searchParams.get("offset") || "0");
+      const { data, error } = await client.rpc("consignment_sales", {
+        p_owner: owner ? z.uuid().parse(owner) : null,
+        p_limit: 25,
+        p_offset: offset,
+      });
+      if (error) throw error;
+      return ok(data);
+    }
+    if (route === "consignment/product" && req.method === "POST") {
+      if (member.role !== "collaborator") throw Error("FORBIDDEN");
+      const input = consignmentProductSchema.parse(p);
+      const { data, error } = await client.rpc("consignment_save_product", { p: input });
+      if (error) throw error;
+      return ok(data);
+    }
+    if (route === "consignment/stock" && req.method === "POST") {
+      if (member.role !== "collaborator") throw Error("FORBIDDEN");
+      const input = z.object({product_id:z.uuid(),quantity:z.number().int().min(-999999).max(999999).refine(value => value !== 0),reason:z.string().trim().min(1).max(200)}).parse(p);
+      const { data, error } = await client.rpc("consignment_adjust_stock", {p_product:input.product_id,p_quantity:input.quantity,p_reason:input.reason});
       if (error) throw error;
       return ok(data);
     }

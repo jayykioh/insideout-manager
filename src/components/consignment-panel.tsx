@@ -3,10 +3,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Bell, Package, ReceiptText } from "lucide-react";
 import Link from "next/link";
-import { consignmentAction, consignmentState } from "@/lib/client";
+import { consignmentAction, consignmentState, saveConsignmentProduct, adjustConsignmentStock } from "@/lib/client";
 import { money, date } from "@/lib/domain";
-import type { ConsignmentState, Member } from "@/lib/types";
+import type { ConsignmentState, Member, Product } from "@/lib/types";
 import { SmartMoneyInput } from "./shared/smart-money-input";
+import { Modal } from "./ui";
+import { ProductFields } from "./shared/product-fields";
 
 export default function ConsignmentPanel({
   user,
@@ -24,7 +26,9 @@ export default function ConsignmentPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [requestProductId, setRequestProductId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Product | null | undefined>(undefined);
+  const [stockProduct, setStockProduct] = useState<Product | null>(null);
+  const [modalError, setModalError] = useState("");
   const monthParts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Ho_Chi_Minh",
     year: "numeric",
@@ -85,7 +89,7 @@ export default function ConsignmentPanel({
             ? "Đã gửi yêu cầu cho quản lý."
             : "Đã lưu thay đổi.",
       );
-      if (type === "request_product_change") setRequestProductId(null);
+
       return true;
     } catch (e) {
       setError((e as Error).message);
@@ -124,17 +128,14 @@ export default function ConsignmentPanel({
       if (saved) form.reset();
     });
   };
-  const submitProductRequest = (
-    event: FormEvent<HTMLFormElement>,
-    productId: string,
-  ) => {
-    event.preventDefault();
-    void act("request_product_change", {
-      product_id: productId,
-      note: String(new FormData(event.currentTarget).get("note") || "").trim(),
-    });
+  const saveProduct = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();setBusy(true);setModalError("");
+    const fields=new FormData(event.currentTarget);
+    try {
+      await saveConsignmentProduct({id:editing?.id,name:fields.get("name"),sku:fields.get("sku"),category:fields.get("category"),variant:fields.get("variant"),kind:fields.get("kind"),color:fields.get("color"),price:Number(fields.get("price")),stock:Number(fields.get("stock")),active:fields.get("active")==="on"});
+      setState(await consignmentState());setEditing(undefined);setNotice("Đã lưu sản phẩm.");
+    } catch(e) {setModalError((e as Error).message);} finally {setBusy(false);}
   };
-
   return (
     <div className="consignment-page">
       {admin && (
@@ -284,6 +285,7 @@ export default function ConsignmentPanel({
               <div className="consignment-section-heading">
                 <Package size={18} />
                 <h3>Sản phẩm của {admin ? state.owner.name : "bạn"}</h3>
+                {!admin && <button className="primary" onClick={() => {setModalError("");setEditing(null);}}>Thêm sản phẩm</button>}
               </div>
               {state.products.length ? (
                 <div className="consignment-product-list">
@@ -306,47 +308,7 @@ export default function ConsignmentPanel({
                           <span>Đã bán {sold?.units || 0}</span>
                           <span>Thực thu {money(sold?.revenue || 0)}</span>
                         </div>
-                        {!admin && (
-                          <div className="consignment-product-request">
-                            {requestProductId === product.id ? (
-                              <form
-                                onSubmit={(event) =>
-                                  submitProductRequest(event, product.id)
-                                }
-                              >
-                                <label htmlFor={`request-${product.id}`}>
-                                  Bạn muốn quản lý thay đổi gì?
-                                </label>
-                                <textarea
-                                  id={`request-${product.id}`}
-                                  name="note"
-                                  maxLength={500}
-                                  required
-                                  placeholder="Ví dụ: cập nhật giá bán hoặc tồn kho"
-                                />
-                                <div>
-                                  <button className="primary" disabled={busy}>
-                                    Gửi yêu cầu
-                                  </button>
-                                  <button
-                                    className="text-button"
-                                    type="button"
-                                    onClick={() => setRequestProductId(null)}
-                                  >
-                                    Đóng
-                                  </button>
-                                </div>
-                              </form>
-                            ) : (
-                              <button
-                                className="text-button"
-                                onClick={() => setRequestProductId(product.id)}
-                              >
-                                Yêu cầu chỉnh sản phẩm
-                              </button>
-                            )}
-                          </div>
-                        )}
+                        {!admin && <div className="consignment-product-actions"><button className="secondary" onClick={() => { setModalError(""); setEditing(product); }}>Sửa sản phẩm</button><button className="text-button" onClick={() => { setModalError(""); setStockProduct(product); }}>Điều chỉnh tồn</button></div>}
                       </div>
                     );
                   })}
@@ -355,7 +317,7 @@ export default function ConsignmentPanel({
                 <p className="muted">Chưa có sản phẩm ký gửi.</p>
               )}
             </section>
-            <section className="panel">
+            <section className="panel" hidden={!admin || !state.requests.length}>
               <div className="consignment-section-heading">
                 <ReceiptText size={18} />
                 <h3>Yêu cầu chỉnh sản phẩm</h3>
@@ -422,7 +384,7 @@ export default function ConsignmentPanel({
                     </div>
                   ))
                 ) : (
-                  <p className="muted">Chưa có đơn bán kể từ khi sản phẩm được gán ký gửi.</p>
+                  <p className="muted">Chưa có đơn bán sản phẩm ký gửi.</p>
                 )}
               </section>
               <section className="panel">
@@ -467,6 +429,26 @@ export default function ConsignmentPanel({
           {error}
         </p>
       )}
+      {editing !== undefined && <Modal title={editing ? "Sửa sản phẩm" : "Thêm sản phẩm ký gửi"} close={() => {if(!busy)setEditing(undefined);}}>
+        <form className="stack-form" onSubmit={saveProduct}>
+          <ProductFields product={editing} collaborators={[]} own />
+          <label className="consignment-active"><input type="checkbox" name="active" defaultChecked={editing?.active ?? true} />Đang bán</label>
+          {modalError && <p className="form-error" role="alert">{modalError}</p>}
+          <div className="modal-actions"><button className="secondary" type="button" disabled={busy} onClick={()=>setEditing(undefined)}>Hủy</button><button className="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu sản phẩm"}</button></div>
+        </form>
+      </Modal>}
+      {stockProduct && <Modal title={`Tồn kho · ${stockProduct.name}`} close={() => {if(!busy)setStockProduct(null);}}>
+        <form className="stack-form" onSubmit={async event => {
+          event.preventDefault();const fields=new FormData(event.currentTarget);setBusy(true);setModalError("");
+          try {await adjustConsignmentStock(stockProduct.id,Number(fields.get("quantity")),String(fields.get("reason")));setState(await consignmentState());setStockProduct(null);}catch(e){setModalError((e as Error).message);}finally{setBusy(false);}
+        }}>
+          <p>Hiện có {stockProduct.stock} sản phẩm.</p>
+          <label className="field"><span>Thay đổi số lượng (âm để giảm)</span><input name="quantity" type="number" step="1" min="-999999" max="999999" required /></label>
+          <label className="field"><span>Lý do</span><input name="reason" maxLength={200} required /></label>
+          {modalError && <p className="form-error" role="alert">{modalError}</p>}
+          <button className="primary" disabled={busy}>{busy ? "Đang lưu…" : "Lưu điều chỉnh"}</button>
+        </form>
+      </Modal>}
       {notice && (
         <p className="form-hint" role="status">
           {notice}
