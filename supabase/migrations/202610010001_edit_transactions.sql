@@ -147,4 +147,4 @@ begin
  end if;
  insert into public.audit_logs(shop_id,actor_id,action,detail) values(s,u,p_type,coalesce(v_id::text,p->>'id',p->>'note',p->>'name',''));
  return jsonb_build_object('ok',true,'id',v_id);
-end $function$
+end $function$;
