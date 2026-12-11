@@ -173,6 +173,26 @@ async function handler(
     }
     const { client, member, user } = await authenticated();
     const extra = await operationsRoute(route, req, p, { client, member, user }); if (extra) return extra;
+    if (route.startsWith("reconciliation/")) {
+      if (member.role !== "admin") throw Error("FORBIDDEN");
+      if (route === "reconciliation/state" && req.method === "GET") {
+        const { data, error } = await client.rpc("reconciliation_state");
+        if (error) throw error;
+        return ok(data);
+      }
+      if (route === "reconciliation/checkpoint" && req.method === "POST") {
+        const input = z.object({actual_cash:z.number().int().min(0),actual_tech:z.number().int().min(0),card_fee_percent:z.number().min(0).max(100),note:z.string().max(1000)}).parse(p);
+        const { data, error } = await client.rpc("reconciliation_checkpoint", {p:input});
+        if (error) throw error;
+        return ok(data);
+      }
+      if (route === "reconciliation/classify" && req.method === "POST") {
+        const input = z.object({id:z.uuid(),payment_method:z.enum(["cash","bank_transfer","card"])}).parse(p);
+        const { data, error } = await client.rpc("reconciliation_classify_expense", {p_id:input.id,p_method:input.payment_method});
+        if (error) throw error;
+        return ok(data);
+      }
+    }
     if (route === "consignment/state" && req.method === "GET") {
       const owner = req.nextUrl.searchParams.get("owner");
       const { data, error } = await client.rpc("consignment_state", {

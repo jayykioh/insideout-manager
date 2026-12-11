@@ -140,6 +140,9 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         status: "completed",
         lines,
       });
+      for (const [method,amount] of [["cash",c.cash],["bank_transfer",c.transfer],["card",c.card]] as const) {
+        if(amount>0)(s.reconciliation_movements ||= []).push({at:now,kind:"sale",method,amount});
+      }
       audit("checkout", c.id);
       break;
     }
@@ -154,6 +157,9 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
       if (!reason) throw Error("Nhập lý do hủy đơn.");
       o.status = "cancelled";
       o.reason = reason;
+      for (const [method,amount] of [["cash",o.cash],["bank_transfer",o.transfer],["card",o.card]] as const) {
+        if(amount>0)(s.reconciliation_movements ||= []).push({at:now,kind:"sale",method,amount:-amount});
+      }
       for (const l of o.lines) {
         const product = s.products.find((x) => x.id === l.product_id);
         if (product) product.stock += l.quantity;
@@ -264,14 +270,53 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         !String(p.note || "").trim()
       )
         throw Error("Nhập số tiền và nội dung chi phí.");
+      const expenseId=crypto.randomUUID();
       s.expenses.unshift({
-        id: crypto.randomUUID(),
+        id: expenseId,
         amount,
         category: String(p.category),
         note: String(p.note),
         created_at: now,
+        payment_method: p.payment_method === "cash" || p.payment_method === "bank_transfer" || p.payment_method === "card" ? p.payment_method : null,
       });
+      (s.reconciliation_movements ||= []).push({at:now,kind:"expense",amount,expense_id:expenseId});
       audit("expense", String(p.note));
+      break;
+    }
+    case "reconciliation_classify": {
+      needAdmin();
+      const last=s.reconciliation_checkpoints?.[0];
+      const expense=s.expenses.find(e=>e.id===p.id&&!e.payment_method&&s.reconciliation_movements?.some(m=>m.expense_id===e.id&&(!last||m.at>last.created_at)));
+      if(!expense||!['cash','bank_transfer','card'].includes(String(p.payment_method)))throw Error('Khoản chi không thể phân loại.');
+      expense.payment_method=p.payment_method as 'cash'|'bank_transfer'|'card';
+      audit('reconciliation_classify',expense.id);
+      break;
+    }
+    case "reconciliation_checkpoint": {
+      needAdmin();
+      const previous=s.reconciliation_checkpoints?.[0];
+      const actual_cash=Number(p.actual_cash),actual_tech=Number(p.actual_tech),card_fee_percent=Number(p.card_fee_percent);
+      if(!Number.isSafeInteger(actual_cash)||actual_cash<0||!Number.isSafeInteger(actual_tech)||actual_tech<0||!Number.isFinite(card_fee_percent)||card_fee_percent<0||card_fee_percent>100)throw Error('Số dư hoặc phí thẻ không hợp lệ.');
+      const movements=previous?(s.reconciliation_movements||[]).filter(m=>m.at>previous.created_at&&m.at<=now):[];
+      const sales=movements.filter(m=>m.kind==='sale');
+      const expenses=movements.filter(m=>m.kind==='expense').map(m=>s.expenses.find(e=>e.id===m.expense_id)).filter((e):e is Snapshot['expenses'][number]=>!!e);
+      if(expenses.some(e=>!e.payment_method))throw Error('Cần phân loại nguồn tiền của các khoản chi trước khi chốt.');
+      const sales_cash=previous?sales.filter(m=>m.method==='cash').reduce((n,m)=>n+m.amount,0):null;
+      const sales_transfer=previous?sales.filter(m=>m.method==='bank_transfer').reduce((n,m)=>n+m.amount,0):null;
+      const sales_card=previous?sales.filter(m=>m.method==='card').reduce((n,m)=>n+m.amount,0):null;
+      const spend=(method:'cash'|'bank_transfer'|'card')=>expenses.filter(e=>e.payment_method===method).reduce((n,e)=>n+e.amount,0);
+      const expense_cash=previous?spend('cash'):null,expense_transfer=previous?spend('bank_transfer'):null,expense_card=previous?spend('card'):null;
+      const card_fee=previous?Math.round(Math.max(0,sales_card!)*card_fee_percent/100):null;
+      const expected_cash_delta=previous?sales_cash!-expense_cash!:null;
+      const expected_tech_gross_delta=previous?sales_transfer!+sales_card!-expense_transfer!-expense_card!:null;
+      const expected_tech_net_delta=previous?expected_tech_gross_delta!-card_fee!:null;
+      const actual_cash_delta=previous?actual_cash-previous.actual_cash:null,actual_tech_delta=previous?actual_tech-previous.actual_tech:null;
+      (s.reconciliation_checkpoints ||= []).unshift({id:crypto.randomUUID(),previous_id:previous?.id||null,created_at:now,actual_cash,actual_tech,card_fee_percent,
+        sales_cash,sales_transfer,sales_card,expense_cash,expense_transfer,expense_card,card_fee,expected_cash_delta,expected_tech_gross_delta,expected_tech_net_delta,
+        actual_cash_delta,actual_tech_delta,cash_variance:previous?actual_cash_delta!-expected_cash_delta!:null,
+        tech_variance_gross:previous?actual_tech_delta!-expected_tech_gross_delta!:null,tech_variance_net:previous?actual_tech_delta!-expected_tech_net_delta!:null,
+        note:String(p.note||'')});
+      audit('reconciliation_checkpoint',now);
       break;
     }
     case "member": {
@@ -351,6 +396,8 @@ export function staffSnapshot(s: Snapshot): Snapshot {
     consignment_fees: s.user.role === "collaborator" ? s.consignment_fees?.filter(item => item.collaborator_id === s.user.id) : [],
     collaborator_spending: s.user.role === "collaborator" ? s.collaborator_spending?.filter(item => item.collaborator_id === s.user.id) : [],
     consignment_requests: s.user.role === "collaborator" ? s.consignment_requests?.filter(item => item.collaborator_id === s.user.id) : [],
+    reconciliation_checkpoints: [],
+    reconciliation_movements: [],
   };
 }
 export function receiptText(order: Order) {

@@ -70,7 +70,18 @@ export type Expense = {
   category: string;
   note: string;
   created_at: string;
+  payment_method?: "cash" | "bank_transfer" | "card" | null;
 };
+export type ReconciliationCheckpoint = {
+  id:string;previous_id:string|null;created_at:string;actual_cash:number;actual_tech:number;
+  card_fee_percent:number;sales_cash:number|null;sales_transfer:number|null;sales_card:number|null;
+  expense_cash:number|null;expense_transfer:number|null;expense_card:number|null;card_fee:number|null;
+  expected_cash_delta:number|null;expected_tech_gross_delta:number|null;expected_tech_net_delta:number|null;
+  actual_cash_delta:number|null;actual_tech_delta:number|null;cash_variance:number|null;
+  tech_variance_gross:number|null;tech_variance_net:number|null;note:string;
+};
+export type ReconciliationState={checkpoints:ReconciliationCheckpoint[];unclassified_expenses:{id:string;amount:number;note:string;created_at:string}[]};
+export type ReconciliationMovement={at:string;kind:"sale"|"expense";method?:"cash"|"bank_transfer"|"card";amount:number;expense_id?:string};
 export type Movement = {
   id: string;
   product_id: string;
@@ -111,6 +122,8 @@ export type Snapshot = {
   consignment_fees?: (ConsignmentFee & { collaborator_id: string })[];
   collaborator_spending?: (CollaboratorSpending & { collaborator_id: string })[];
   consignment_requests?: (ConsignmentRequest & { collaborator_id: string })[];
+  reconciliation_checkpoints?: ReconciliationCheckpoint[];
+  reconciliation_movements?: ReconciliationMovement[];
 };
 export type PayRule={id:string;user_id:string;effective_at:string;hourly_rate:number;bonus_percent:number};
 export type PayrollLine={user_id:string;name:string;minutes:number;base:number;sales:number;bonus:number;adjustment:number;note:string;total:number};

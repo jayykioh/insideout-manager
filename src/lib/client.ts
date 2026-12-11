@@ -60,7 +60,7 @@ export function snapshot(): Promise<Snapshot> {
       }
       try {
         const s = await request("state");
-        const safe:Snapshot={...s,members:[s.user],products:s.products.map(({cost,...p}:Snapshot['products'][number])=>{void cost;return p;}),orders:s.orders.filter((o:Snapshot['orders'][number])=>o.user_id===s.user.id).map(({cost_total,...o}:Snapshot['orders'][number])=>{void cost_total;return o;}),shifts:s.shifts.filter((sh:Snapshot['shifts'][number])=>sh.user_id===s.user.id),expenses:[],audit:[],movements:[],pay_rules:[],payroll_periods:[],devices:[],consignment_fees:[],collaborator_spending:[],consignment_requests:[]};
+        const safe:Snapshot={...s,members:[s.user],products:s.products.map(({cost,...p}:Snapshot['products'][number])=>{void cost;return p;}),orders:s.orders.filter((o:Snapshot['orders'][number])=>o.user_id===s.user.id).map(({cost_total,...o}:Snapshot['orders'][number])=>{void cost_total;return o;}),shifts:s.shifts.filter((sh:Snapshot['shifts'][number])=>sh.user_id===s.user.id),expenses:[],audit:[],movements:[],pay_rules:[],payroll_periods:[],devices:[],consignment_fees:[],collaborator_spending:[],consignment_requests:[],reconciliation_checkpoints:[],reconciliation_movements:[]};
         await store.put("kv", safe, "cache");
         return s;
       } catch (e) {

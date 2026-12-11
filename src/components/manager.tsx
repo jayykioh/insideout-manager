@@ -23,6 +23,9 @@ const Reports = dynamic(() => import("./reports"), {
 const ConsignmentPanel = dynamic(() => import("./consignment-panel"), {
   loading: () => <div className="skeleton" aria-label="Đang tải ký gửi" />,
 });
+const ReconciliationPanel = dynamic(() => import("./reconciliation-panel"), {
+  loading: () => <div className="skeleton" aria-label="Đang tải đối chiếu" />,
+});
 import {
   ArrowUpRight,
   ArrowLeft,
@@ -113,6 +116,7 @@ const adminTabs = [
   { href: "/admin/products", label: "Sản phẩm" },
   { href: "/admin/staff", label: "Nhân sự" },
   { href: "/admin/consignment", label: "Ký gửi" },
+  { href: "/admin/reconciliation", label: "Đối chiếu" },
   { href: "/admin/payroll", label: "Bảng lương" },
   { href: "/admin/attendance", label: "Chấm công" },
   { href: "/finance", label: "Thu chi" },
@@ -140,6 +144,7 @@ const titles: Record<string, [string, string]> = {
   "/profile": ["Tài khoản", "Thông tin hồ sơ và bảo mật của bạn."],
   "/collaborator": ["Ký gửi của tôi", "Sản phẩm, doanh thu và phí ký gửi."],
   "/admin/consignment": ["Ký gửi", "Theo dõi sản phẩm và đối soát với cộng tác viên."],
+  "/admin/reconciliation": ["Đối chiếu số dư", "Chốt tiền mặt và tiền tech theo từng mốc."],
 };
 const paymentNames: Record<Order["payment_method"], string> = {
   cash: "Tiền mặt",
@@ -668,6 +673,7 @@ export default function Manager() {
           amount: num("amount"),
           category: str("category"),
           note: str("note"),
+          payment_method: str("payment_method"),
         },
       });
     if (modal === "member")
@@ -1948,6 +1954,7 @@ export default function Manager() {
               )}
               {path === "/reports" && <Reports data={data} />}
               {(path === "/collaborator" || path === "/admin/consignment") && <ConsignmentPanel user={data.user} collaborators={data.members.filter(m => m.role === "collaborator")} />}
+              {path === "/admin/reconciliation" && <ReconciliationPanel />}
               {admin && path.startsWith("/admin") && (
                 <OperationsPanel
                   data={data}
@@ -2601,6 +2608,14 @@ export default function Manager() {
             )}
             {modal === "expense" && (
               <>
+                <Field label="Nguồn tiền chi">
+                  <select name="payment_method" required defaultValue="">
+                    <option value="" disabled>Chọn nguồn tiền</option>
+                    <option value="cash">Tiền mặt</option>
+                    <option value="bank_transfer">Chuyển khoản</option>
+                    <option value="card">Thẻ</option>
+                  </select>
+                </Field>
                 <div className="form-grid">
                   <Field label="Số tiền (₫)">
                     <SmartMoneyInput name="amount" type="number" min="1" required />

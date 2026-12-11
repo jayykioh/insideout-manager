@@ -6782,4 +6782,39 @@ body:has(dialog[open]) {
 @media (min-width: 700px) { .consignment-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); } .consignment-admin-actions, .consignment-lists { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 699px) { .consignment-fee button { width: 100%; } }
 @media (max-width: 600px) { .modal .form-grid.consignment-source-fields { grid-template-columns: minmax(0, 1fr) !important; } }
+
+/* Balance checkpoints */
+.reconciliation-page { display: grid; gap: 16px; min-width: 0; }
+.reconciliation-page .panel { margin-bottom: 0; padding: 16px; }
+.checkpoint-card-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; }
+.checkpoint-card-head h2, .checkpoint-card-head h3 { margin: 4px 0 0; }
+.checkpoint-form-panel > p, .checkpoint-unclassified > p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.checkpoint-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.checkpoint-form label { display: grid; gap: 6px; color: var(--text); font-size: 13px; font-weight: 600; }
+.checkpoint-form input, .checkpoint-form textarea, .checkpoint-expense select { min-height: 44px; font-size: 16px; }
+.checkpoint-form textarea { min-height: 90px; resize: vertical; }
+.checkpoint-form button, .checkpoint-expense button { min-height: 44px; }
+.checkpoint-form-blocked { margin: 0; color: var(--warning); font-size: 13px; line-height: 1.4; }
+.checkpoint-history { display: grid; gap: 10px; }
+.checkpoint-history > h2 { margin: 0; font-size: 17px; }
+.checkpoint-card-head .badge, .checkpoint-balances .badge { display: inline-flex; align-items: center; gap: 5px; }
+.checkpoint-balances { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 14px; }
+.checkpoint-balances > div { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.checkpoint-balances span:first-child { color: var(--muted); font-size: 12px; }
+.checkpoint-balances strong { overflow-wrap: anywhere; font-size: clamp(17px,4vw,23px); font-variant-numeric: tabular-nums; }
+.checkpoint-balances .badge { width: fit-content; max-width: 100%; white-space: normal; text-align: left; }
+.checkpoint-breakdown { display: grid; gap: 0; margin-top: 12px; border-top: 1px solid var(--border); }
+.checkpoint-breakdown > div { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.checkpoint-breakdown span { font-size: 12px; font-weight: 700; }
+.checkpoint-breakdown b { font-size: 13px; line-height: 1.45; font-weight: 600; font-variant-numeric: tabular-nums; }
+.checkpoint-breakdown small { color: var(--muted); font-size: 12px; }
+.checkpoint-note { margin: 12px 0 0; font-size: 13px; line-height: 1.5; }
+.checkpoint-alert { margin: 12px 0 0; padding: 10px; border-left: 3px solid var(--warning); background: var(--raised); font-size: 12px; line-height: 1.5; }
+.checkpoint-expense { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 10px 0; border-top: 1px solid var(--border); }
+.checkpoint-expense > div { display: grid; gap: 3px; }
+.checkpoint-expense span { color: var(--muted); font-size: 12px; }
+.checkpoint-expense select { grid-column: 1; }
+.checkpoint-expense button { grid-column: 2; grid-row: 2; }
+@media (min-width: 700px) { .checkpoint-form { grid-template-columns: repeat(3,minmax(0,1fr)); } .checkpoint-note-field, .checkpoint-form-blocked, .checkpoint-form button { grid-column: 1/-1; } }
+@media (max-width: 370px) { .checkpoint-balances { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 370px) { .consignment-metrics { grid-template-columns: minmax(0, 1fr); } .consignment-fee button { width: 100%; } }
