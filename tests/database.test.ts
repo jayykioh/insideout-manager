@@ -111,6 +111,27 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
   assert.equal(Number(historical.revenue),legacyRevenue+300000);assert.equal(historical.products.length,1);assert.equal(historical.spending.length,1);assert.ok(historical.fees[0].paid_at);assert.ok(historical.requests[0].resolved_at);
   assert.equal((await db.query<{s:Snapshot}>('select public.manager_state() s')).rows[0].s.consignment_fees,undefined);
  });
+ await t.test('collaborator POS sells only owned products without shifts and retries exactly once',async()=>{
+  const collab='00000000-0000-4000-8000-000000000004';
+  await as(collab);
+  const own=(await db.query<{id:string;price:number;stock:number}>("select id,price,stock from public.products where sku='OWN-NEW'")).rows[0];
+  const checkout={...sale,id:crypto.randomUUID(),shift_id:null,lines:[{product_id:own.id,quantity:1,price:Number(own.price)}],cash:Number(own.price)-50000,transfer:0,card:0,discount:50000,occurred_at:new Date().toISOString()};
+  const beforeRevenue=Number((await db.query<{s:{revenue:number}}>('select public.consignment_state() s')).rows[0].s.revenue);
+  await command('checkout',checkout);await command('checkout',checkout);
+  const orders=(await db.query<{id:string;shift_id:string|null}>('select id,shift_id from public.orders')).rows;
+  assert.equal(orders.length,1);assert.equal(orders[0].id,checkout.id);assert.equal(orders[0].shift_id,null);
+  assert.equal(Number((await db.query<{stock:number}>('select stock from public.products where id=$1',[own.id])).rows[0].stock),Number(own.stock)-1);
+  assert.equal(Number((await db.query<{s:{revenue:number}}>('select public.consignment_state() s')).rows[0].s.revenue),beforeRevenue+checkout.cash);
+  await assert.rejects(command('checkout',{...checkout,note:'changed retry'}));
+  await assert.rejects(command('checkout',{...checkout,id:crypto.randomUUID(),lines:[{product_id:product,quantity:1,price:350000}],cash:300000}));
+  await assert.rejects(command('checkout',{...checkout,id:crypto.randomUUID(),lines:[{product_id:own.id,quantity:1,price:1}],cash:1,discount:0,offline:true}));
+  await assert.rejects(command('checkout',{...checkout,id:crypto.randomUUID(),shift_id:crypto.randomUUID()}));
+  await assert.rejects(command('open_shift',{opening_cash:0}));
+  await assert.rejects(command('cancel',{id:checkout.id,reason:'not authorized'}));
+  await as(staff);assert.equal((await db.query('select id from public.orders where id=$1',[checkout.id])).rows.length,0);
+  await as(admin);assert.equal((await db.query('select id from public.orders where id=$1',[checkout.id])).rows.length,1);
+  assert.equal((await db.query('select id from public.push_notification_jobs where record_id=$1',[checkout.id])).rows.length,1);
+ });
  await t.test('checkpoints compare balance deltas with sales, classified expenses and card fee',async()=>{
   await as(staff);
   await assert.rejects(db.query('select public.reconciliation_state()'));
@@ -150,6 +171,20 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
   assert.equal(Number(correction.tech_variance_net),0);
   await as(staff);
   assert.equal((await db.query('select * from public.reconciliation_checkpoints')).rows.length,0);
+ });
+ await t.test('push jobs are durable, scoped and claimed once across concurrent retries',async()=>{
+  await as(admin);
+  const jobs=(await db.query<{id:string;record_id:string;source_table:string}>('select id,record_id,source_table from public.push_notification_jobs order by created_at')).rows;
+  assert.ok(jobs.length>0);
+  assert.equal(new Set(jobs.map(j=>j.source_table+':'+j.record_id)).size,jobs.length);
+  await as(staff);assert.equal((await db.query('select id from public.push_notification_jobs')).rows.length,0);
+  await assert.rejects(db.query('select public.claim_push_job($1)',[jobs[0].id]));
+  await db.exec('reset role');
+  const claimed=(await db.query<{job:{attempts:number;status:string}}>('select public.claim_push_job($1) job',[jobs[0].id])).rows[0].job;
+  assert.equal(claimed.status,'processing');assert.equal(claimed.attempts,1);
+  assert.equal((await db.query<{job:unknown}>('select public.claim_push_job($1) job',[jobs[0].id])).rows[0].job,null);
+  await db.query("update public.push_notification_jobs set status='sent' where id=$1",[jobs[0].id]);
+  assert.equal((await db.query<{job:unknown}>('select public.claim_push_job($1) job',[jobs[0].id])).rows[0].job,null);
  });
  await db.close();
 });

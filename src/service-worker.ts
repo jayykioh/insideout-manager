@@ -45,6 +45,7 @@ self.addEventListener('push', (event: PushEvent) => {
     body: payload.body || payload.options?.body,
     icon: payload.icon || payload.options?.icon || '/icons/icon-192.png',
     badge: payload.badge || payload.options?.badge || '/icons/icon-192.png',
+    tag: payload.tag || payload.options?.tag,
     data: payload.data || payload.options?.data || { url: '/orders' }
   };
   event.waitUntil(self.registration.showNotification(title, options));

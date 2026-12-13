@@ -93,6 +93,7 @@ import {
 } from "@/lib/client";
 import {
   getPermission,
+  ensurePushSubscription,
   requestPermission,
   notifyCheckout,
   notifyCancel,
@@ -246,9 +247,23 @@ export default function Manager() {
     };
   }, []);
   const handleRequestNotif = async () => {
-    const perm = await requestPermission(data?.shop_id);
-    setNotifPerm(perm);
+    setError('');
+    try {
+      const perm = await requestPermission(data?.shop_id);setNotifPerm(perm);
+      if(perm==='granted'){setPushRegistered(true);setPushError('');setNotice('Đã đăng ký thiết bị nhận thông báo.');}
+    }catch(e){setPushRegistered(false);setNotifPerm(getPermission());setError((e as Error).message);}
   };
+  const [pushRegistered,setPushRegistered]=useState(false);
+  const [pushError,setPushError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    const sync=()=>{
+      if(!data?.shop_id||isDemo()||getPermission()!=='granted')return;
+      ensurePushSubscription(data.shop_id).then(()=>{if(active){setPushRegistered(true);setPushError('');}}).catch(e=>{if(active){setPushRegistered(false);setPushError((e as Error).message);}});
+    };
+    sync();window.addEventListener('focus',sync);window.addEventListener('online',sync);
+    return()=>{active=false;window.removeEventListener('focus',sync);window.removeEventListener('online',sync);};
+  },[data?.shop_id,data?.user.id,notifPerm]);
   const reload = async () => {
     const s = await snapshot();
     setData(s);
@@ -283,7 +298,7 @@ export default function Manager() {
     if (path === "/") {
       if (data?.user.role) router.replace(data.user.role === "collaborator" ? "/collaborator" : "/pos");
     }
-    if (data?.user.role === "collaborator" && !["/", "/collaborator", "/collaborator/reports", "/profile", "/login", "/profiles"].includes(path)) router.replace("/collaborator");
+    if (data?.user.role === "collaborator" && !["/", "/collaborator", "/collaborator/reports", "/pos", "/orders", "/profile", "/login", "/profiles"].includes(path)) router.replace("/collaborator");
     if (data?.user.role === "staff" && (path.startsWith("/admin") || (["/reports", "/finance"].includes(path) || path.startsWith("/collaborator")))) router.replace("/pos");
     if (data?.user.role === "admin" && path.startsWith("/collaborator")) router.replace("/admin/consignment");
   }, [path, router, data?.user.role]);
@@ -456,7 +471,8 @@ export default function Manager() {
       </div>
     );
   const admin = data.user.role === "admin";
-  if (data.user.role === "collaborator" && !["/collaborator", "/collaborator/reports", "/profile"].includes(path)) return null;
+  const collaborator = data.user.role === "collaborator";
+  if (data.user.role === "collaborator" && !["/collaborator", "/collaborator/reports", "/pos", "/orders", "/profile"].includes(path)) return null;
   if (data.user.role === "staff" && (path.startsWith("/admin") || (["/reports", "/finance"].includes(path) || path.startsWith("/collaborator")))) return null;
   if (admin && path.startsWith("/collaborator")) return null;
   const current = admin
@@ -527,7 +543,7 @@ export default function Manager() {
     });
   };
   async function checkout() {
-    if (!current && !admin) return;
+    if (!current && !admin && !collaborator) return;
     setBusy(true);
     setError("");
     const id = crypto.randomUUID();
@@ -589,6 +605,7 @@ export default function Manager() {
           variant: product.variant,
           price: price,
           quantity,
+          collaborator_id: product.collaborator_id,
         })),
       };
 
@@ -894,7 +911,7 @@ export default function Manager() {
             disabled={!itemCount || busy}
             data-state={busy ? "loading" : undefined}
             onClick={() => {
-              if (!current && !admin) {
+              if (!current && !admin && !collaborator) {
                 setModal("shift-open");
                 return;
               }
@@ -926,7 +943,7 @@ export default function Manager() {
         <nav>
           {navigation
             .filter(
-              (n) => data.user.role === "collaborator" ? n.href.startsWith("/collaborator") : !n.href.startsWith("/collaborator") && (!n.admin || admin) && !(admin && n.href === "/shift"),
+              (n) => data.user.role === "collaborator" ? (n.href.startsWith("/collaborator") || n.href === "/pos" || n.href === "/orders") : !n.href.startsWith("/collaborator") && (!n.admin || admin) && !(admin && n.href === "/shift"),
             )
             .map((n) => (
               <Link
@@ -972,11 +989,11 @@ export default function Manager() {
             <span className="topbar-title">{title[0]}</span>
           </div>
           <div className="top-actions">
-            {data.user.role !== "collaborator" && <button className="sync-button" onClick={() => setModal("queue")}>
+            <button className="sync-button" onClick={() => setModal("queue")}>
               {online ? <CloudCheck size={16} /> : <CloudOff size={16} />}
               {queue.length > 0 && <span>{queue.length} chờ đồng bộ</span>}
               {!online && queue.length === 0 && <span>Mất kết nối</span>}
-            </button>}
+            </button>
             {notifPerm !== "unsupported" && notifPerm !== "granted" && (
               <button
                 className="notif-request-btn"
@@ -991,8 +1008,8 @@ export default function Manager() {
               </button>
             )}
             {notifPerm === "granted" && (
-              <IconButton label="Thông báo đã bật" onClick={() => { }}>
-                <Bell size={18} style={{ color: "var(--success)" }} />
+              <IconButton label={pushRegistered?'Thiết bị đã đăng ký thông báo':'Đăng ký lại thông báo'} onClick={handleRequestNotif}>
+                <Bell size={18} style={{ color: pushRegistered ? "var(--success)" : "var(--warning)" }} />
               </IconButton>
             )}
             <IconButton label="Đổi giao diện" onClick={toggleTheme}>
@@ -1110,6 +1127,7 @@ export default function Manager() {
               </IconButton>
             </div>
           )}
+          {pushError && <p className="form-error" role="status">Thông báo: {pushError} <button className="text-button" onClick={handleRequestNotif}>Thử lại</button></p>}
           {!admin &&
             (path.startsWith("/admin") ||
               path === "/reports" ||
@@ -2017,26 +2035,26 @@ export default function Manager() {
                       <div className="notif-profile-body">
                         <strong>
                           {notifPerm === "granted"
-                            ? "Thông báo đã bật"
+                            ? pushRegistered ? "Thiết bị đã đăng ký thông báo" : "Đã cấp quyền · cần đăng ký thiết bị"
                             : notifPerm === "denied"
                               ? "Thông báo bị chặn"
                               : "Bật thông báo"}
                         </strong>
                         <p>
                           {notifPerm === "granted"
-                            ? data.user.role === "collaborator" ? "Bạn sẽ nhận thông báo khi sản phẩm ký gửi của mình được bán." : "Bạn sẽ nhận thông báo cho mỗi giao dịch quan trọng."
+                            ? !pushRegistered ? "Quyền trình duyệt đã bật nhưng thiết bị chưa được server xác nhận. Bấm thử lại để đăng ký." : data.user.role === "collaborator" ? "Bạn sẽ nhận thông báo khi sản phẩm ký gửi của mình được bán." : "Bạn sẽ nhận thông báo cho mỗi giao dịch quan trọng."
                             : notifPerm === "denied"
                               ? "Hãy vào Cài đặt trình duyệt → Quyền để bật lại."
                               : data.user.role === "collaborator" ? "Nhận thông báo khi sản phẩm ký gửi của mình được bán." : "Nhận thông báo tức thì cho mỗi đơn hàng, ca làm và đồng bộ dữ liệu."}
                         </p>
                       </div>
-                      {notifPerm !== "granted" && notifPerm !== "denied" && (
+                      {!pushRegistered && notifPerm !== "denied" && (
                         <button
                           className="primary"
                           style={{ flexShrink: 0 }}
                           onClick={handleRequestNotif}
                         >
-                          Bật
+                          {notifPerm==='granted'?'Thử lại':'Bật'}
                         </button>
                       )}
                     </div>
@@ -2327,7 +2345,7 @@ export default function Manager() {
               </button>
             </div>
             {receipt.status === "completed" &&
-              (admin || data.settings.allow_staff_cancel) && (
+              (admin || (!collaborator && data.settings.allow_staff_cancel)) && (
                 <button
                   type="button"
                   className="order-cancel-action"
@@ -3089,7 +3107,7 @@ function Login({ onSuccess }: { onSuccess: () => void }) {
         await request("auth/pin", { id: selected.id, pin: value });
       }
       snapshot().then(s => {
-        if (!isDemo() && getPermission() === "granted") void requestPermission(s.shop_id);
+        if (!isDemo() && getPermission() === "granted") void ensurePushSubscription(s.shop_id).catch(console.error);
       }).catch(console.error); // Prefetch state in background
       onSuccess();
     } catch (e) {

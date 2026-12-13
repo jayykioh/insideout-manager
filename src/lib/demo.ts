@@ -78,7 +78,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
   const s = structuredClone(source);
   const p = command.payload;
   const admin = s.user.role === "admin";
-  if (s.user.role === "collaborator" && command.type !== "consignment_request_fee") throw Error("Không có quyền thao tác.");
+  if (s.user.role === "collaborator" && !["checkout","consignment_request_fee"].includes(command.type)) throw Error("Không có quyền thao tác.");
   const now = new Date().toISOString();
   const audit = (action: string, detail: string) =>
     s.audit.unshift({
@@ -103,12 +103,14 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         (x) =>
           x.id === c.shift_id && x.user_id === s.user.id && x.status === "open",
       );
-      if (!admin && !shift) throw Error("Bắt đầu ca làm trước khi thanh toán.");
+      if (!admin && s.user.role !== "collaborator" && !shift) throw Error("Bắt đầu ca làm trước khi thanh toán.");
+      if(s.user.role==='collaborator' && c.shift_id)throw Error('POS ký gửi không dùng ca nhân viên.');
       const lines = c.lines.map((l) => {
         const product = s.products.find(
           (x) => x.id === l.product_id && x.active,
         );
         if (!product) throw Error("Sản phẩm không còn được bán.");
+        if(s.user.role==='collaborator'&&(product.sale_type!=='collaborator'||product.collaborator_id!==s.user.id))throw Error('Sản phẩm không thuộc tài khoản này.');
         if (l.price !== product.price)
           throw Error("Giá đã thay đổi. Vui lòng thêm lại sản phẩm.");
         if (!c.offline && product.stock < l.quantity)
@@ -389,7 +391,9 @@ export function staffSnapshot(s: Snapshot): Snapshot {
       return p;
     }),
     orders: s.orders.filter(
-      (o) => s.user.role !== "collaborator" && o.user_id === s.user.id && o.shift_id === shift?.id,
+      (o) => s.user.role === 'collaborator'
+        ? o.user_id===s.user.id&&!o.shift_id&&o.lines.length>0&&o.lines.every(l=>l.collaborator_id===s.user.id)
+        : o.user_id === s.user.id && o.shift_id === shift?.id,
     ).map(({cost_total,...o})=>{void cost_total;return o;}),
     shifts: s.shifts.filter(
       (x) => x.user_id === s.user.id && x.status === "open",

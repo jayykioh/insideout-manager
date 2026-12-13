@@ -24,32 +24,40 @@ export async function requestPermission(shopId?: string): Promise<NotifPermissio
   if (Notification.permission === "granted") {
     // If we have shopId, subscribe to push
     if (shopId) {
-      await subscribeToPush(shopId);
+      await ensurePushSubscription(shopId);
     }
     return "granted";
   }
   return "denied";
 }
 
+let subscriptionSync:Promise<void>|null=null;
+export function ensurePushSubscription(shopId:string):Promise<void>{
+  if(subscriptionSync)return subscriptionSync;
+  subscriptionSync=subscribeToPush(shopId).finally(()=>{subscriptionSync=null;});
+  return subscriptionSync;
+}
 async function subscribeToPush(shopId: string) {
-  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
-  try {
-    const reg = await navigator.serviceWorker.ready;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) throw Error('Thiết bị chưa hỗ trợ push. Trên iPhone hãy mở app từ Màn hình chính.');
+  if(getPermission()!=='granted')throw Error('Chưa cấp quyền thông báo.');
+  let readyTimer:ReturnType<typeof setTimeout>|undefined;
+  const reg = await Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>{readyTimer=setTimeout(()=>reject(Error('Service worker chưa sẵn sàng. Hãy mở lại PWA và thử lại.')),8000);})]).finally(()=>clearTimeout(readyTimer));
     let sub = await reg.pushManager.getSubscription();
-    // Force unsubscribe old subscriptions to ensure the new VAPID key is used
-    if (sub) {
-      // We check if it exists; if we want to be safe, we just unsubscribe and subscribe again once
+    const key='BN78Dz6xgilZm5NbwO5tZiCW2z9n_MGedQRMZgT-47Gyo8ed9B2H_44YdTzFi8K8p9cNiAPcFALT3fFw9M2GSkU';
+    const existingKey=sub?.options.applicationServerKey;
+    const existing=existingKey?btoa(String.fromCharCode(...new Uint8Array(existingKey))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''):null;
+    if (sub && existing!==key) {
       await sub.unsubscribe();
+      sub=null;
     }
-    
-    sub = await reg.pushManager.subscribe({
+    sub ||= await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: "BN78Dz6xgilZm5NbwO5tZiCW2z9n_MGedQRMZgT-47Gyo8ed9B2H_44YdTzFi8K8p9cNiAPcFALT3fFw9M2GSkU"
     });
     
     const subData = sub.toJSON();
     if (subData.endpoint && subData.keys?.p256dh && subData.keys?.auth) {
-      await fetch('/api/push', {
+      const response=await fetch('/api/push', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -59,10 +67,8 @@ async function subscribeToPush(shopId: string) {
           shop_id: shopId
         })
       });
-    }
-  } catch (e) {
-    console.error("Push API error", e);
-  }
+      if(!response.ok)throw Error('Không lưu được thiết bị nhận thông báo. Hãy đăng nhập và thử bật lại.');
+    }else throw Error('Không tạo được đăng ký push trên thiết bị.');
 }
 export async function unsubscribeFromPush() {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;

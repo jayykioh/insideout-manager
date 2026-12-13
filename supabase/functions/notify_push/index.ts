@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webPush from "npm:web-push@3.6.7";
 import { messageForRecipient } from "./recipient.ts";
+import { deliverBatch } from "./delivery.ts";
 
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY")!;
 const VAPID_PRIVATE_KEY = Deno.env.get("VAPID_PRIVATE_KEY")!;
@@ -13,11 +14,11 @@ webPush.setVapidDetails(
 );
 
 serve(async (req) => {
+  const webhookSecret=Deno.env.get('INSIDEOUT_PUSH_WEBHOOK_SECRET');
+  if(!webhookSecret || req.headers.get('x-insideout-webhook')!==webhookSecret)return new Response('Unauthorized webhook',{status:401});
+  const supabaseClient=createClient(Deno.env.get('SUPABASE_URL')||'',Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')||'');
+  let job:{id:string;attempts:number;delivered_subscription_ids:string[]}|null=null;
   try {
-    const supabaseClient = createClient(
-      Deno.env.get("SUPABASE_URL") ?? "",
-      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? ""
-    );
 
     const body = await req.json();
     const incoming = body.record;
@@ -26,10 +27,20 @@ serve(async (req) => {
     if (!incoming || !incoming.shop_id || !incoming.id || !['orders','expenses'].includes(table)) {
       return new Response("Invalid payload", { status: 400 });
     }
+    const lookup=await supabaseClient.from('push_notification_jobs').select('id').eq('record_id',incoming.id).eq('shop_id',incoming.shop_id).eq('source_table',table).maybeSingle();
+    if(lookup.error)throw lookup.error;
+    if(!lookup.data)return new Response(JSON.stringify({success:true,skipped:'not_queued'}),{status:202});
+    const claimed=await supabaseClient.rpc('claim_push_job',{p_id:lookup.data.id});
+    if(claimed.error)throw claimed.error;
+    job=claimed.data;
+    if(!job)return new Response(JSON.stringify({success:true,skipped:'already_claimed_or_complete'}),{status:202});
     // Resolve the committed record instead of trusting webhook-supplied details.
     const {data:payload,error:recordError}=await supabaseClient.from(table).select('*').eq('id',incoming.id).eq('shop_id',incoming.shop_id).single();
-    if(recordError || !payload)return new Response('Record not found',{status:404});
-    if(table==='orders' && payload.status!=='completed')return new Response(JSON.stringify({success:true}),{headers:{'Content-Type':'application/json'}});
+    if(recordError)throw recordError;
+    if(!payload || (table==='orders' && payload.status!=='completed')){
+      await supabaseClient.from('push_notification_jobs').update({status:'skipped',completed_at:new Date().toISOString(),last_error:'Record no longer eligible'}).eq('id',job.id);
+      return new Response(JSON.stringify({success:true,skipped:true}));
+    }
 
     const { data: subscriptions, error } = await supabaseClient
       .from("push_subscriptions")
@@ -91,39 +102,35 @@ serve(async (req) => {
         body: bodyText,
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
+        data: {url:table==='orders'?'/orders':'/finance'},
       }
     };
 
-    const sendPromises = notifySubs.flatMap((sub: { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }) => {
+    const eligibleSubs = notifySubs.flatMap((sub: { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }) => {
       const scopedPayload=messageForRecipient({userId:sub.user_id,role:roles.get(sub.user_id) as string|undefined,actorId:payload.user_id||payload.actor_id,table,items:consignedItems||[],general:notificationPayload});
       if(!scopedPayload)return [];
-      const pushSubscription = {
-        endpoint: sub.endpoint,
-        keys: {
-          p256dh: sub.p256dh,
-          auth: sub.auth
-        }
-      };
-      
-      return [webPush.sendNotification(pushSubscription, JSON.stringify(scopedPayload))
-        .catch(async (err: Error & { statusCode?: number }) => {
-          if (err.statusCode === 410 || err.statusCode === 404) {
-            // Subscription expired or invalid
-            await supabaseClient.from("push_subscriptions").delete().eq("id", sub.id);
-          } else {
-            console.error("Error sending push notification:", err);
-          }
-        })];
+      return [{...sub,message:scopedPayload}];
     });
+    const jobId=job.id;
+    const result=await deliverBatch({recipients:eligibleSubs,delivered:job.delivered_subscription_ids,
+      send:sub=>webPush.sendNotification({endpoint:sub.endpoint,keys:{p256dh:sub.p256dh,auth:sub.auth}},JSON.stringify({...sub.message,options:{...sub.message.options,tag:'io-push-'+jobId}}),{TTL:86400,urgency:'high',timeout:10000}),
+      onSent:async ids=>{const saved=await supabaseClient.from('push_notification_jobs').update({delivered_subscription_ids:ids,sent_count:ids.length}).eq('id',jobId);if(saved.error)throw saved.error;},
+      onExpired:async sub=>{await supabaseClient.from('push_subscriptions').delete().eq('id',sub.id).eq('endpoint',sub.endpoint).eq('p256dh',sub.p256dh);},
+    });
+    const status=result.failures.length?(job.attempts>=5?'failed':'pending'):eligibleSubs.length?'sent':'skipped';
+    const saved=await supabaseClient.from('push_notification_jobs').update({status,recipient_count:eligibleSubs.length,sent_count:result.delivered.length,expired_count:result.expired,
+      last_error:result.failures.length?JSON.stringify(result.failures):eligibleSubs.length?null:'No eligible registered device',next_attempt_at:new Date(Date.now()+60000).toISOString(),completed_at:['sent','skipped','failed'].includes(status)?new Date().toISOString():null}).eq('id',job.id);
+    if(saved.error)throw saved.error;
+    console.log(JSON.stringify({event:'push_delivery',job_id:job.id,table,status,recipients:eligibleSubs.length,sent:result.delivered.length,expired:result.expired,failed:result.failures.length}));
 
-    await Promise.all(sendPromises);
-
-    return new Response(JSON.stringify({ success: true }), {
+    return new Response(JSON.stringify({ success: result.failures.length===0,status,sent:result.delivered.length }), {
       headers: { "Content-Type": "application/json" },
       status: 200,
     });
   } catch (error: unknown) {
-    return new Response(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }), {
+    const message=error && typeof error==='object' && 'message' in error ? String(error.message) : String(error);
+    if(job)await supabaseClient.from('push_notification_jobs').update({status:job.attempts>=5?'failed':'pending',last_error:message,next_attempt_at:new Date(Date.now()+60000).toISOString()}).eq('id',job.id);
+    return new Response(JSON.stringify({ error: message }), {
       headers: { "Content-Type": "application/json" },
       status: 400,
     });
