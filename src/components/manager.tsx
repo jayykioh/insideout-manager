@@ -1396,7 +1396,7 @@ export default function Manager() {
                       }
                       if (!q) return true;
                       const sellerName =
-                        data.members.find((m) => m.id === o.user_id)?.name || "";
+                        o.seller_name || data.members.find((m) => m.id === o.user_id)?.name || "";
                       const itemNames = o.lines.map((l) => l.name).join(" ");
                       return (
                         o.number +
@@ -1416,7 +1416,7 @@ export default function Manager() {
                         <section className="panel">
                           <Empty
                             title="Chưa có đơn hàng"
-                            detail="Đơn hàng hoàn thành sẽ được hiển thị tại đây."
+                            detail={collaborator ? "Đơn có sản phẩm ký gửi của bạn sẽ hiển thị tại đây, kể cả khi nhân viên bán." : "Đơn hàng hoàn thành sẽ được hiển thị tại đây."}
                             action={
                               <Link className="primary" href="/pos">
                                 Tạo đơn đầu tiên
@@ -1527,7 +1527,7 @@ export default function Manager() {
                                         const sellerName =
                                           data.members.find(
                                             (m) => m.id === o.user_id,
-                                          )?.name || "N/A";
+                                          )?.name || o.seller_name || "N/A";
                                         const itemTotalQty = o.lines.reduce(
                                           (sum, l) => sum + l.quantity,
                                           0,
@@ -2105,7 +2105,7 @@ export default function Manager() {
                 <p className="order-details-time">{date(receipt.created_at)}</p>
               </div>
               <div className="order-details-hero-total">
-                <span>Tổng đơn</span>
+                <span>{receipt.scope==='collaborator'?'Thực thu hàng ký gửi của bạn':'Tổng đơn'}</span>
                 <strong className="money">{money(receipt.total)}</strong>
               </div>
             </div>
@@ -2140,7 +2140,7 @@ export default function Manager() {
                       </small>
                     </div>
                     <div className="order-item-price money">
-                      {money(l.price * l.quantity)}
+                      {money(l.net_total ?? l.price * l.quantity)}
                     </div>
                   </div>
                 ))}
@@ -2149,7 +2149,7 @@ export default function Manager() {
 
             <div className="order-detail-section">
               <div className="order-detail-section-label">
-                <span>Thanh toán</span>
+                <span>{receipt.scope==='collaborator'?'Thanh toán phân bổ cho hàng của bạn':'Thanh toán'}</span>
                 {admin && (
                   <button
                     type="button"
@@ -2241,7 +2241,7 @@ export default function Manager() {
                   ) : (
                     <span className="order-kv-val">
                       <UserCircle size={14} />
-                      {data.members.find((member) => member.id === receipt.user_id)?.name || "N/A"}
+                      {receipt.seller_name || data.members.find((member) => member.id === receipt.user_id)?.name || "N/A"}
                     </span>
                   )}
                 </div>
@@ -2293,7 +2293,7 @@ export default function Manager() {
             </div>
             <div className="summary-row">
               <span>Nhân viên</span>
-              <span>{data.members.find(m => m.id === receipt.user_id)?.name || "N/A"}</span>
+              <span>{receipt.seller_name || data.members.find(m => m.id === receipt.user_id)?.name || "N/A"}</span>
             </div>
             <div className="summary-row">
               <span>Phương thức thanh toán</span>

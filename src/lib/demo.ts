@@ -1,4 +1,5 @@
 import type { Snapshot, Command, Order } from "./types";
+import {collaboratorOrders} from './collaborator-orders';
 import {
   checkoutSchema,
   expectedCash,
@@ -390,10 +391,8 @@ export function staffSnapshot(s: Snapshot): Snapshot {
       void cost;
       return p;
     }),
-    orders: s.orders.filter(
-      (o) => s.user.role === 'collaborator'
-        ? o.user_id===s.user.id&&!o.shift_id&&o.lines.length>0&&o.lines.every(l=>l.collaborator_id===s.user.id)
-        : o.user_id === s.user.id && o.shift_id === shift?.id,
+    orders: s.user.role==='collaborator' ? collaboratorOrders(s.orders,s.user.id,s.members) : s.orders.filter(
+      (o) => o.user_id === s.user.id && o.shift_id === shift?.id,
     ).map(({cost_total,...o})=>{void cost_total;return o;}),
     shifts: s.shifts.filter(
       (x) => x.user_id === s.user.id && x.status === "open",

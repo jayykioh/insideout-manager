@@ -32,6 +32,7 @@ export type Line = {
   price: number;
   quantity: number;
   collaborator_id?: string | null;
+  net_total?: number;
 };
 export type Order = {
   id: string;
@@ -52,6 +53,8 @@ export type Order = {
   sync?: "pending" | "attention";
   error?: string;
   cost_total?: number;
+  seller_name?: string;
+  scope?: "collaborator";
 };
 export type Shift = {
   id: string;

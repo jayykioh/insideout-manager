@@ -47,6 +47,11 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
   await assert.rejects(command('stock',{id:product,quantity:1,reason:'hack'}));
   const own=(await db.query<{s:{revenue:number;units_sold:number;sales:{amount:number}[];product_sales:{revenue:number}[]}}> ('select public.consignment_state() s')).rows[0].s;
   assert.equal(Number(own.revenue),legacyRevenue+300000);assert.equal(Number(own.units_sold),legacyUnits+1);assert.equal(Number(own.sales[0].amount),300000);assert.equal(Number(own.product_sales[0].revenue),legacyRevenue+300000);
+  const history=(await db.query<{s:Snapshot}>('select public.manager_state() s')).rows[0].s.orders;
+  assert.equal(history.filter(o=>o.status==='completed').reduce((sum,o)=>sum+Number(o.total),0),Number(own.revenue));
+  assert.equal(history.find(o=>o.id===orderId)?.seller_name,'Staff');
+  assert.ok(history.every(o=>o.lines.every(l=>l.collaborator_id===collab)));
+  assert.ok(history.every(o=>o.cost_total===undefined));
   const report=(await db.query<{s:{total:number;sales:{seller_name:string;amount:number}[]}}>('select public.consignment_sales(null,25,0) s')).rows[0].s;
   assert.ok(Number(report.total)>1);assert.equal(report.sales[0].seller_name,'Staff');assert.equal(Number(report.sales[0].amount),300000);
   await assert.rejects(db.query('select public.consignment_sales($1,25,0)',[collab2]));
@@ -132,6 +137,34 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
   await as(admin);assert.equal((await db.query('select id from public.orders where id=$1',[checkout.id])).rows.length,1);
   assert.equal((await db.query('select id from public.push_notification_jobs where record_id=$1',[checkout.id])).rows.length,1);
  });
+ await t.test('collaborator order history includes staff sales while hiding other owners and shared notes',async()=>{
+  const collab='00000000-0000-4000-8000-000000000004',collab2='00000000-0000-4000-8000-000000000005';
+  await as(admin);
+  const ownProduct=(await db.query<{id:string;price:number}>("select id,price from public.products where sku='OWN-NEW'")).rows[0];
+  const second=(await db.query<{id:string;price:number}>('select id,price from public.products where id=$1',[product])).rows[0];
+  await as(staff);
+  const shift=(await db.query<{id:string}>("select id from public.shifts where status='open'")).rows[0].id;
+  const id=crypto.randomUUID();
+  const gross=Number(ownProduct.price)+Number(second.price);
+  await command('checkout',{...sale,id,shift_id:shift,lines:[{product_id:ownProduct.id,quantity:1,price:Number(ownProduct.price)},{product_id:product,quantity:1,price:Number(second.price)}],cash:100000,transfer:gross-150000,card:0,discount:50000,note:'Shared private note',occurred_at:new Date().toISOString()});
+  for(const owner of [collab,collab2]){
+   await as(owner);
+   const state=(await db.query<{s:Snapshot}>('select public.manager_state() s')).rows[0].s;
+   const projected=state.orders.find(o=>o.id===id)!;
+   assert.ok(projected);assert.equal(projected.lines.length,1);assert.equal(projected.lines[0].collaborator_id,owner);
+   assert.equal(projected.scope,'collaborator');assert.equal(projected.seller_name,'Staff');assert.equal(projected.note,'');
+   assert.ok(Number(projected.total)<gross-50000);
+   assert.equal(Number(projected.cash)+Number(projected.transfer)+Number(projected.card),Number(projected.total));assert.equal(Number(projected.card),0);
+   const report=(await db.query<{s:{revenue:number}}>('select public.consignment_state() s')).rows[0].s;
+   assert.equal(state.orders.filter(o=>o.status==='completed').reduce((sum,o)=>sum+Number(o.total),0),Number(report.revenue));
+   assert.equal((await db.query('select id from public.orders where id=$1',[id])).rows.length,0);
+  }
+  await as(admin);await command('cancel',{id,reason:'QA cancellation'});
+  await as(collab);
+  const after=(await db.query<{s:Snapshot}>('select public.manager_state() s')).rows[0].s;
+  assert.equal(after.orders.find(o=>o.id===id)?.status,'cancelled');
+  assert.equal(after.orders.filter(o=>o.status==='completed').reduce((sum,o)=>sum+Number(o.total),0),Number((await db.query<{s:{revenue:number}}>('select public.consignment_state() s')).rows[0].s.revenue));
+ });
  await t.test('checkpoints compare balance deltas with sales, classified expenses and card fee',async()=>{
   await as(staff);
   await assert.rejects(db.query('select public.reconciliation_state()'));
@@ -160,7 +193,7 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
   assert.equal(Number(rows.tech_variance_net),-700000);
   assert.equal(Number(rows.tech_variance_gross),-740000);
   await db.exec('reset role');
-  await db.exec(`delete from public.transactions where shop_id='${shop}' and method='cash' and amount=100000 and kind='sale';`);
+  await db.exec(`delete from public.transactions where shop_id='${shop}' and method='cash' and amount=100000 and kind='sale' and order_id is null;`);
   await db.exec(`insert into public.transactions(shop_id,method,amount,kind) values('${shop}','bank_transfer',100000,'sale');`);
   await as(admin);
   await checkpoint(140000,1740000);
