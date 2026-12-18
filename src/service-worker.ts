@@ -18,7 +18,7 @@ async function flush(){
   const response=await fetch('/api/command',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:'checkout',payload:item.payload})});
   if(response.ok)await db.delete('outbox',item.id);
   else if(response.status===401)return;
-  else if(response.status>=500)throw Error('Retry sync');
+  else if(response.status>=500||response.status===408||response.status===429)throw Error('Retry sync');
   else{const result=await response.json();await db.put('outbox',{...item,status:'attention',error:result.error});return;}
  }
  const clients=await self.clients.matchAll({type:'window'});for(const client of clients)client.postMessage({type:'OUTBOX_SYNCED'});

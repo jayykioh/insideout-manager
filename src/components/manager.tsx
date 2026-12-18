@@ -176,6 +176,7 @@ export default function Manager() {
   const [online, setOnline] = useState(true);
   const [queue, setQueue] = useState<Pending[]>([]);
   const [busy, setBusy] = useState(false);
+  const checkoutInFlight = useRef(false);
   const [notifPerm, setNotifPerm] = useState<NotifPermission>("default");
   const [cart, setCart] = useState<Record<string, number>>({});
   const [customPrices, setCustomPrices] = useState<Record<string, number>>({});
@@ -265,7 +266,7 @@ export default function Manager() {
     return()=>{active=false;window.removeEventListener('focus',sync);window.removeEventListener('online',sync);};
   },[data?.shop_id,data?.user.id,notifPerm]);
   const reload = async () => {
-    const s = await snapshot();
+    const s = await snapshot(true);
     setData(s);
     setQueue(await pending());
     return s;
@@ -511,7 +512,9 @@ export default function Manager() {
   const today = businessDay(new Date().toISOString());
   const sales = data.orders.filter((o) => o.status === "completed");
   const todaySales = sales.filter((o) => businessDay(o.created_at) === today);
+  const availableStock = (product: Product) => product.stock - (product.reserved_stock || 0);
   const removeCartLine = (id: string) => {
+    if (checkoutInFlight.current) return;
     setCart((old) => {
       const next = { ...old };
       delete next[id];
@@ -531,6 +534,12 @@ export default function Manager() {
     }
   };
   const changeQty = (id: string, delta: number) => {
+    if (checkoutInFlight.current) return;
+    const product = data.products.find((p) => p.id === id);
+    if (delta > 0 && (!product || (cart[id] || 0) + delta > Math.min(availableStock(product), 999))) {
+      setError("Số lượng không được vượt quá tồn kho hoặc 999 sản phẩm mỗi dòng.");
+      return;
+    }
     if (delta < 0 && cart[id] === 1) {
       removeCartLine(id);
       return;
@@ -543,7 +552,9 @@ export default function Manager() {
     });
   };
   async function checkout() {
+    if (checkoutInFlight.current || !lines.length) return;
     if (!current && !admin && !collaborator) return;
+    checkoutInFlight.current = true;
     setBusy(true);
     setError("");
     const id = crypto.randomUUID();
@@ -609,13 +620,18 @@ export default function Manager() {
         })),
       };
 
-      const delivered = await submitCheckout(data!, payload);
+      const delivered = await submitCheckout(data!, payload, orderData);
       orderData.sync = delivered ? undefined : "pending";
       setData((prev) => {
         if (!prev) return prev;
+        const existing = prev.orders.find((order) => order.id === id);
+        // Polling or a service worker may already have returned this order.
+        if (existing) return prev;
         const newProducts = prev.products.map((p) => {
           const inCart = lines.find((l) => l.product.id === p.id);
-          if (inCart) return { ...p, stock: p.stock - inCart.quantity };
+          if (inCart) return delivered
+            ? { ...p, stock: p.stock - inCart.quantity }
+            : { ...p, reserved_stock: (p.reserved_stock || 0) + inCart.quantity };
           return p;
         });
         return { ...prev, orders: [orderData, ...prev.orders], products: newProducts };
@@ -633,13 +649,14 @@ export default function Manager() {
       const orderDay = businessDay(payload.occurred_at);
       setOrdersDate(orderDay);
       setNotice(delivered ? "Thanh toán thành công." : "Đơn đã lưu trên thiết bị, chờ đồng bộ.");
-      notifyCheckout(money(total), paymentNames[payload.payment_method]);
+      if (delivered) notifyCheckout(money(total), paymentNames[payload.payment_method]);
       router.push(`/orders?date=${orderDay}`);
       if (delivered) reload().catch(console.error);
       else pending().then(setQueue).catch(console.error);
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      checkoutInFlight.current = false;
       setBusy(false);
     }
   }
@@ -670,6 +687,7 @@ export default function Manager() {
           price: num("price"),
           cost: num("cost"),
           stock: num("stock"),
+          expected_stock: editing ? num("expected_stock") : undefined,
           active: true,
           color: str("color"),
           kind: str("kind"),
@@ -743,14 +761,37 @@ export default function Manager() {
                   <button
                     type="button"
                     aria-label={"Giảm " + p.name}
+                    disabled={busy}
                     onClick={() => changeQty(p.id, -1)}
                   >
                     <Minus size={14} />
                   </button>
-                  <b>{quantity}</b>
+                  <input
+                    key={quantity}
+                    type="number"
+                    min="1"
+                    max={Math.min(availableStock(p), 999)}
+                    step="1"
+                    aria-label={"Số lượng " + p.name}
+                    disabled={busy}
+                    defaultValue={quantity}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                    onBlur={(event) => {
+                      const next = Number(event.currentTarget.value);
+                      if (Number.isInteger(next) && next >= 1 && next <= Math.min(availableStock(p), 999)) {
+                        setCart((old) => ({ ...old, [p.id]: next }));
+                      } else {
+                        event.currentTarget.value = String(quantity);
+                        setError("Số lượng phải từ 1 đến tồn kho hiện có, tối đa 999.");
+                      }
+                    }}
+                  />
                   <button
                     type="button"
                     aria-label={"Tăng " + p.name}
+                    disabled={busy || quantity >= Math.min(availableStock(p), 999)}
                     onClick={() => changeQty(p.id, 1)}
                   >
                     <Plus size={14} />
@@ -766,6 +807,7 @@ export default function Manager() {
                     <button
                       type="button"
                       className="cart-edit-price-btn"
+                      disabled={busy}
                       onClick={() =>
                         setEditingCartPrice({ product: p, value: String(price) })
                       }
@@ -777,6 +819,7 @@ export default function Manager() {
                   <button
                     type="button"
                     className="cart-remove-item"
+                    disabled={busy}
                     aria-label={`Xóa ${p.name} khỏi đơn`}
                     onClick={() => removeCartLine(p.id)}
                   >
@@ -808,6 +851,7 @@ export default function Manager() {
             <label htmlFor="pos-discount">Giảm giá (₫)</label>
             <SmartMoneyInput
               id="pos-discount"
+              disabled={busy}
               type="number"
               min="0"
               max={subtotal}
@@ -822,6 +866,7 @@ export default function Manager() {
               <input
                 type="text"
                 placeholder="VD: Khách hàng VIP..."
+                disabled={busy}
                 value={note}
                 maxLength={500}
                 onChange={(e) => setNote(e.target.value)}
@@ -850,6 +895,7 @@ export default function Manager() {
               type="button"
               key={id}
               role="radio"
+              disabled={busy}
               aria-checked={method === id}
               className={method === id ? "selected" : ""}
               onClick={() => {
@@ -1206,13 +1252,13 @@ export default function Manager() {
                       {selected.map((p) => (
                         <button
                           type="button"
-                          disabled={p.stock <= 0}
+                          disabled={busy || availableStock(p) <= 0}
                           className={
                             "product-card" + (cart[p.id] ? " in-cart-card" : "")
                           }
                           key={p.id}
                           onClick={() => {
-                            if ((cart[p.id] || 0) >= p.stock) {
+                            if ((cart[p.id] || 0) >= availableStock(p)) {
                               setNotice("Đã đạt số lượng tồn kho.");
                               return;
                             }
@@ -1223,10 +1269,10 @@ export default function Manager() {
                             <ProductArt product={p} />
                             <span
                               className={
-                                "stock-badge " + (p.stock <= 5 ? "low" : "")
+                                "stock-badge " + (availableStock(p) <= 5 ? "low" : "")
                               }
                             >
-                              {p.stock <= 0 ? "Hết hàng" : "Còn " + p.stock}
+                              {availableStock(p) <= 0 ? "Hết hàng" : "Còn " + availableStock(p)}
                             </span>
                             <span className="add-product">
                               <Plus size={18} />
@@ -1584,13 +1630,16 @@ export default function Manager() {
                                                 <span
                                                   className={
                                                     "badge " +
-                                                    (o.status === "cancelled"
+                                                    (o.status === "cancelled" || o.sync === "attention"
                                                       ? "danger"
+                                                      : o.sync === "pending" ? "warning"
                                                       : "success")
                                                   }
                                                 >
                                                   {o.status === "cancelled"
                                                     ? "Đã hủy"
+                                                    : o.sync === "attention" ? "Cần xử lý"
+                                                    : o.sync === "pending" ? "Chờ đồng bộ"
                                                     : "Hoàn thành"}
                                                 </span>
                                               </div>
@@ -2096,10 +2145,10 @@ export default function Manager() {
                   <span
                     className={
                       "badge " +
-                      (receipt.status === "cancelled" ? "danger" : "success")
+                      (receipt.status === "cancelled" || receipt.sync === "attention" ? "danger" : receipt.sync ? "warning" : "success")
                     }
                   >
-                    {receipt.status === "cancelled" ? "Đã hủy" : "Hoàn thành"}
+                    {receipt.status === "cancelled" ? "Đã hủy" : receipt.sync === "attention" ? "Cần xử lý" : receipt.sync ? "Chờ đồng bộ" : "Hoàn thành"}
                   </span>
                 </div>
                 <p className="order-details-time">{date(receipt.created_at)}</p>
@@ -2113,7 +2162,7 @@ export default function Manager() {
             {receipt.sync && (
               <div className="order-callout warning" role="status">
                 <AlertCircle size={15} />
-                <span>Đã lưu trên thiết bị, chờ máy chủ xác nhận</span>
+                <span>{receipt.sync === "attention" ? receipt.error || "Đơn chưa được máy chủ chấp nhận. Mở danh sách đồng bộ để xử lý." : "Đã lưu trên thiết bị, chờ máy chủ xác nhận"}</span>
               </div>
             )}
             {receipt.status === "cancelled" && (
@@ -2220,7 +2269,7 @@ export default function Manager() {
                         aria-label="Người bán"
                         className="order-inline-select"
                         value={receipt.user_id}
-                        disabled={busy}
+                        disabled={busy || !!receipt.sync}
                         onChange={async (e) => {
                           const newUserId = e.target.value;
                           const ok = await mutate({
@@ -2344,7 +2393,7 @@ export default function Manager() {
                 <span>In bill</span>
               </button>
             </div>
-            {receipt.status === "completed" &&
+            {receipt.status === "completed" && !receipt.sync &&
               (admin || (!collaborator && data.settings.allow_staff_cancel)) && (
                 <button
                   type="button"
@@ -2377,8 +2426,8 @@ export default function Manager() {
             className="stack-form"
             onSubmit={(e) => {
               e.preventDefault();
-              const parsed = parseInt(editingCartPrice.value.replace(/\D/g, ""), 10);
-              if (!isNaN(parsed) && parsed >= 0) {
+              const parsed = Number(editingCartPrice.value);
+              if (editingCartPrice.value !== "" && Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 1000000000) {
                 setCustomPrices((old) => {
                   const next = { ...old };
                   if (parsed === editingCartPrice.product.price) {
@@ -2402,6 +2451,8 @@ export default function Manager() {
                 id="pos-unit-price"
                 type="number"
                 min="0"
+                max="1000000000"
+                step="1"
                 required
                 autoFocus
                 value={editingCartPrice.value}

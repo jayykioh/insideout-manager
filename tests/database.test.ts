@@ -10,7 +10,8 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
  const db=new PGlite({extensions:{pgcrypto}});
  const admin='00000000-0000-4000-8000-000000000001',staff='00000000-0000-4000-8000-000000000002',other='00000000-0000-4000-8000-000000000003',shop='00000000-0000-4000-8000-000000000010',shop2='00000000-0000-4000-8000-000000000020',product='00000000-0000-4000-8000-000000000100';
  await db.exec(`create schema auth;create schema extensions;create role anon;create role authenticated;create role service_role bypassrls;create table auth.users(id uuid primary key);create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;grant usage on schema public,auth to authenticated;grant execute on function auth.uid() to authenticated;`);
- for(const file of (await readdir('supabase/migrations')).filter(f=>/^\d{12}_.+\.sql$/.test(f)).sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
+ // pg_net is a hosted extension; its legacy webhook migration cannot run in PGlite.
+ for(const file of (await readdir('supabase/migrations')).filter(f=>/^\d{12,14}_.+\.sql$/.test(f)&&f!=='20260929165000_push_subscriptions.sql').sort())await db.exec(await readFile('supabase/migrations/'+file,'utf8'));
  await db.exec(`insert into auth.users values('${admin}'),('${staff}'),('${other}');insert into public.shops(id,name) values('${shop}','Test'),('${shop2}','Other');insert into public.members(id,shop_id,name,role) values('${admin}','${shop}','Admin','admin'),('${staff}','${shop}','Staff','staff'),('${other}','${shop2}','Other','admin');insert into public.shop_settings(shop_id) values('${shop}'),('${shop2}');insert into public.products(id,shop_id,name,sku,category,variant,price,stock) values('${product}','${shop}','Tee','TEE','Áo','M',350000,10);insert into public.product_costs values('${product}','${shop}',140000);`);
  const as=async(id:string)=>{await db.exec('reset role');await db.query("select set_config('request.jwt.claim.sub',$1,false)",[id]);await db.exec('set role authenticated');};
  const command=async(type:string,p:unknown)=>db.query<{result:{id:string}}>('select public.manager_command($1,$2::jsonb) as result',[type,JSON.stringify(p)]);
@@ -218,6 +219,85 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
   assert.equal((await db.query<{job:unknown}>('select public.claim_push_job($1) job',[jobs[0].id])).rows[0].job,null);
   await db.query("update public.push_notification_jobs set status='sent' where id=$1",[jobs[0].id]);
   assert.equal((await db.query<{job:unknown}>('select public.claim_push_job($1) job',[jobs[0].id])).rows[0].job,null);
+ });
+ await t.test('admin price overrides and discounts persist atomically without changing catalog price',async()=>{
+  await as(admin);
+  const id=crypto.randomUUID();
+  await command('product',{id,name:'Override test',sku:'OVERRIDE-QA',category:'Áo',variant:'M',kind:'tee',color:'#676b63',price:350000,cost:140000,stock:5,active:true,sale_type:'shop',collaborator_id:null});
+  const payload={...sale,id:crypto.randomUUID(),shift_id:null,lines:[{product_id:id,quantity:2,price:300000}],discount:50000,cash:550000,transfer:0,card:0,offline:false};
+  await command('checkout',payload);
+  await command('checkout',payload);
+  const state=(await db.query<{s:Snapshot}>('select public.manager_state() s')).rows[0].s;
+  const order=state.orders.find(o=>o.id===payload.id)!;
+  assert.equal(Number(order.total),550000);assert.equal(Number(order.discount),50000);
+  assert.equal(Number(order.lines[0].price),300000);assert.equal(Number(order.lines[0].quantity),2);
+  assert.equal(Number(state.products.find(p=>p.id===id)?.price),350000);
+  assert.equal(Number(state.products.find(p=>p.id===id)?.stock),3);
+  await assert.rejects(command('checkout',{...payload,id:crypto.randomUUID(),lines:[{product_id:id,quantity:4,price:300000}],cash:1150000}));
+  await assert.rejects(command('checkout',{...payload,id:crypto.randomUUID(),discount:700000,cash:0}));
+  await command('checkout',{...payload,id:crypto.randomUUID(),offline:true,lines:[{product_id:id,quantity:1,price:300000}],cash:250000});
+  await as(staff);
+  const shiftId=(await db.query<{id:string}>("select id from public.shifts where user_id=auth.uid() and status='open'")).rows[0]?.id || (await command('open_shift',{opening_cash:0})).rows[0].result.id;
+  for(const offline of [false,true])await assert.rejects(command('checkout',{...payload,id:crypto.randomUUID(),shift_id:shiftId,offline}));
+ });
+ await t.test('editing product stock logs the delta, rejects stale edits and rolls back invalid metadata',async()=>{
+  await as(admin);
+  const id=crypto.randomUUID();
+  const p={id,name:'Stock test',sku:'STOCK-QA',category:'Áo',variant:'M',kind:'tee',color:'#676b63',price:350000,cost:0,stock:5,active:true,sale_type:'shop',collaborator_id:null};
+  await command('product',p);
+  await command('product',{...p,expected_stock:5,stock:8});
+  assert.equal(Number((await db.query<{stock:number}>('select stock from public.products where id=$1',[id])).rows[0].stock),8);
+  const movements=(await db.query<{quantity:number}>('select quantity from public.inventory_movements where product_id=$1 order by created_at desc',[id])).rows;
+  assert.equal(movements.reduce((n,m)=>n+Number(m.quantity),0),8);
+  await assert.rejects(command('product',{...p,expected_stock:5,stock:9}));
+  await assert.rejects(command('product',{...p,expected_stock:8,stock:10,kind:'invalid'}));
+  await command('product',{...p,expected_stock:5,name:'Metadata only'});
+  assert.equal(Number((await db.query<{stock:number}>('select stock from public.products where id=$1',[id])).rows[0].stock),8);
+  await command('product',{...p,expected_stock:8,stock:0});
+  await assert.rejects(command('product',{...p,expected_stock:0,stock:-1}));
+  assert.equal(Number((await db.query<{stock:number}>('select stock from public.products where id=$1',[id])).rows[0].stock),0);
+  await as(staff);await assert.rejects(command('product',{...p,expected_stock:0,stock:6}));
+  await as(other);await assert.rejects(command('product',{...p,expected_stock:0,stock:6}));
+ });
+ await t.test('collaborator stock edits stay owner-scoped and reject stale quantities',async()=>{
+  await as('00000000-0000-4000-8000-000000000004');
+  const p={name:'Owner stock test',sku:'OWNER-STOCK-QA',category:'Áo',variant:'M',kind:'tee',color:'#676b63',price:100000,stock:5,active:true};
+  const id=(await db.query<{result:{id:string}}>('select public.consignment_save_product($1::jsonb) result',[JSON.stringify(p)])).rows[0].result.id;
+  await db.query('select public.consignment_save_product($1::jsonb)',[JSON.stringify({...p,id,stock:7,expected_stock:5})]);
+  assert.equal(Number((await db.query<{stock:number}>('select stock from public.products where id=$1',[id])).rows[0].stock),7);
+  await assert.rejects(db.query('select public.consignment_save_product($1::jsonb)',[JSON.stringify({...p,id,stock:9,expected_stock:5})]));
+  await as('00000000-0000-4000-8000-000000000005');
+  await assert.rejects(db.query('select public.consignment_save_product($1::jsonb)',[JSON.stringify({...p,id,stock:9,expected_stock:7})]));
+  await as(admin);
+  await assert.rejects(db.query('select public.manager_command_v7($1,$2::jsonb)',['product',JSON.stringify({...p,id})]));
+  await assert.rejects(db.query('select public.consignment_save_product_v1($1::jsonb)',[JSON.stringify({...p,id})]));
+ });
+ await t.test('price migration also supports the deployed full-checkout v2 function',async()=>{
+  await db.exec('reset role;begin');
+  try {
+   const definition=(await db.query<{definition:string}>("select pg_get_functiondef('public.manager_command_v1(text,jsonb)'::regprocedure) definition")).rows[0].definition;
+   const currentGuard="if (not a and prod.price<>price_value) or (not coalesce((p->>'offline')::boolean,false) and prod.stock<q) then";
+   const legacyGuard="if not coalesce((p->>'offline')::boolean,false) and (prod.price<>price_value or prod.stock<q) then";
+   const legacy=definition.replace(currentGuard,legacyGuard);
+   assert.notEqual(legacy,definition);
+   await db.exec(legacy);
+   await db.exec(legacy.replace('FUNCTION public.manager_command_v1(', 'FUNCTION public.manager_command_v2('));
+   const migration=(await readdir('supabase/migrations')).find(f=>f.endsWith('_pos_stock_reliability.sql'))!;
+   await db.exec((await readFile('supabase/migrations/'+migration,'utf8')).split('-- Stock edits')[0]);
+   await as(admin);
+   const id=crypto.randomUUID();
+   await command('product',{id,name:'Legacy checkout',sku:'LEGACY-V2-QA',category:'Áo',variant:'M',kind:'tee',color:'#676b63',price:350000,cost:0,stock:3,active:true,sale_type:'shop',collaborator_id:null});
+   const p={...sale,id:crypto.randomUUID(),shift_id:null,lines:[{product_id:id,quantity:1,price:300000}],cash:250000,discount:50000,transfer:0};
+   await command('checkout',p);await command('checkout',p);
+   assert.equal(Number((await db.query<{stock:number}>('select stock from public.products where id=$1',[id])).rows[0].stock),2);
+   await as(staff);
+   const shiftId=(await db.query<{id:string}>("select id from public.shifts where user_id=auth.uid() and status='open'")).rows[0].id;
+   for(const offline of [false,true]) {
+    await db.exec('savepoint price_guard');
+    await assert.rejects(command('checkout',{...p,id:crypto.randomUUID(),shift_id:shiftId,offline}),/Giá/);
+    await db.exec('rollback to savepoint price_guard;release savepoint price_guard');
+   }
+  } finally {await db.exec('rollback');}
  });
  await db.close();
 });

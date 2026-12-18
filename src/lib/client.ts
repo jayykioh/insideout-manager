@@ -7,6 +7,8 @@ import { consignmentProductSchema } from "./domain";
 import { businessDay } from "./domain";
 import type { ConsignmentReport } from "./types";
 import type { Product, ConsignmentSalesPage } from "./types";
+import { checkoutSchema } from "./domain";
+import { withPendingOrders } from "./pos-orders";
 const db = () =>
   openDB("insideout-v1", 1, {
     upgrade(db) {
@@ -50,7 +52,8 @@ export async function profiles(): Promise<Member[]> {
   return request("auth/profiles");
 }
 let snapshotPromise: Promise<Snapshot> | null = null;
-export function snapshot(): Promise<Snapshot> {
+export async function snapshot(fresh = false): Promise<Snapshot> {
+  if (fresh && snapshotPromise) await snapshotPromise.catch(() => {});
   if (snapshotPromise) return snapshotPromise;
   snapshotPromise = (async () => {
     try {
@@ -66,12 +69,12 @@ export function snapshot(): Promise<Snapshot> {
         const s = await request("state");
         const safe:Snapshot={...s,members:[s.user],products:s.products.map(({cost,...p}:Snapshot['products'][number])=>{void cost;return p;}),orders:s.orders.filter((o:Snapshot['orders'][number])=>s.user.role==='collaborator'||o.user_id===s.user.id).map(({cost_total,...o}:Snapshot['orders'][number])=>{void cost_total;return o;}),shifts:s.shifts.filter((sh:Snapshot['shifts'][number])=>sh.user_id===s.user.id),expenses:[],audit:[],movements:[],pay_rules:[],payroll_periods:[],devices:[],consignment_fees:[],collaborator_spending:[],consignment_requests:[],reconciliation_checkpoints:[],reconciliation_movements:[]};
         await store.put("kv", safe, "cache");
-        return s;
+        return withPendingOrders(s, await pending());
       } catch (e) {
         if (!navigator.onLine) {
           const cached = await store.get("kv", "cache");
           if (cached && sessionStorage.getItem("io-user") === cached.user.id)
-            return cached;
+            return withPendingOrders(cached, await pending());
         }
         throw e;
       }
@@ -148,7 +151,12 @@ export async function saveConsignmentProduct(payload: unknown) {
   if(input.id && existing?.collaborator_id!==actor.id) throw Error("Sản phẩm không thuộc tài khoản này.");
   if(s.products.some(p=>p.sku===input.sku&&p.id!==input.id)) throw Error("SKU đã tồn tại.");
   const id=existing?.id || crypto.randomUUID();
-  if(existing) Object.assign(existing,{...input,stock:existing.stock});
+  if(existing) {
+    const changed=input.expected_stock!==undefined&&input.stock!==input.expected_stock;
+    if(changed&&existing.stock!==input.expected_stock)throw Error("Tồn kho đã thay đổi. Đóng và mở lại sản phẩm để kiểm tra số lượng mới.");
+    if(changed)s.movements.unshift({id:crypto.randomUUID(),product_id:id,quantity:input.stock-existing.stock,reason:"Sửa số lượng trong sản phẩm",created_at:new Date().toISOString()});
+    Object.assign(existing,{...input,stock:changed?input.stock:existing.stock});
+  }
   else s.products.unshift({...input,id,sale_type:"collaborator",collaborator_id:actor.id} as Product);
   await store.put("kv",s,"demo");
   return {id};
@@ -221,11 +229,12 @@ export type Pending = {
   status: "pending" | "attention";
   error?: string;
   created_at: string;
+  order?: import("./types").Order;
 };
 export async function pending(): Promise<Pending[]> {
   return (await db()).getAll("outbox");
 }
-export async function queueCheckout(s: Snapshot, payload: Checkout) {
+export async function queueCheckout(s: Snapshot, payload: Checkout, order?: import("./types").Order) {
   await (
     await db()
   ).put("outbox", {
@@ -233,16 +242,19 @@ export async function queueCheckout(s: Snapshot, payload: Checkout) {
     shop_id: s.shop_id,
     actor_id: s.user.id,
     payload,
+    order,
     status: "pending",
     created_at: new Date().toISOString(),
   });
   if('serviceWorker' in navigator){navigator.serviceWorker.ready.then(reg=>{const sync=(reg as ServiceWorkerRegistration & {sync?:{register:(tag:string)=>Promise<void>}}).sync;return sync?.register('insideout-orders');}).catch(()=>{});}
 }
-let syncing = false;
+let syncPromise: Promise<void> | null = null;
 export async function syncQueue(s: Snapshot) {
-  if (syncing || isDemo() || !navigator.onLine) return;
-  syncing = true;
-  try {
+  if (isDemo() || !navigator.onLine) return;
+  const previous = syncPromise;
+  const run = (async () => {
+    if (previous) await previous;
+    if (!navigator.onLine) return;
     const store = await db();
     const items = await pending();
     for (const item of items
@@ -258,7 +270,7 @@ export async function syncQueue(s: Snapshot) {
         await store.delete("outbox", item.id);
       } catch (e) {
         const status=(e as Error & {status?:number}).status;
-        if (!navigator.onLine || !status || status>=500 || status===401) break;
+        if (!navigator.onLine || !status || status>=500 || status===401 || status===408 || status===429) break;
         await store.put("outbox", {
           ...item,
           status: "attention",
@@ -267,15 +279,27 @@ export async function syncQueue(s: Snapshot) {
         break;
       }
     }
+  })();
+  syncPromise = run;
+  try {
+    await run;
   } finally {
-    syncing = false;
+    if (syncPromise === run) syncPromise = null;
   }
 }
-export async function submitCheckout(s:Snapshot,payload:Checkout){
+export async function submitCheckout(s:Snapshot,payload:Checkout,order?:import("./types").Order){
+ checkoutSchema.parse(payload);
  if(isDemo()){await execute({type:'checkout',payload});return true;}
- await queueCheckout(s,payload);
+ await queueCheckout(s,payload,order);
  await syncQueue(s);
- return !(await pending()).some(x=>x.id===payload.id);
+ const remaining=(await pending()).find(x=>x.id===payload.id);
+ if(remaining?.status==='attention'){
+  // A definitive server rejection rolled back the sale. Keep the editable
+  // cart and remove only this new attempt, so correcting it cannot duplicate it.
+  await (await db()).delete('outbox',payload.id);
+  throw Error(remaining.error || 'Đơn chưa được lưu. Kiểm tra lại giỏ hàng.');
+ }
+ return !remaining;
 }
 export async function retryPending(id: string) {
   const store = await db();

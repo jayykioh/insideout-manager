@@ -135,7 +135,7 @@ export default function ConsignmentPanel({
     event.preventDefault();setBusy(true);setModalError("");
     const fields=new FormData(event.currentTarget);
     try {
-      const saved=await saveConsignmentProduct({id:savedProductId || editing?.id,name:fields.get("name"),sku:fields.get("sku"),category:fields.get("category"),variant:fields.get("variant"),kind:fields.get("kind"),color:fields.get("color"),price:Number(fields.get("price")),stock:Number(fields.get("stock")),active:fields.get("active")==="on"});
+      const saved=await saveConsignmentProduct({id:savedProductId || editing?.id,name:fields.get("name"),sku:fields.get("sku"),category:fields.get("category"),variant:fields.get("variant"),kind:fields.get("kind"),color:fields.get("color"),price:Number(fields.get("price")),stock:Number(fields.get("stock")),expected_stock:editing&&!savedProductId?Number(fields.get("expected_stock")):undefined,active:fields.get("active")==="on"});
       setSavedProductId(saved.id);
       if(photo){
         try {await uploadConsignmentPhoto(saved.id,photo);} catch(e){setState(await consignmentState());throw Error(`Sản phẩm đã lưu. Ảnh chưa tải được: ${(e as Error).message} Bấm lưu để thử lại.`);}

@@ -59,8 +59,9 @@ export function ProductFields({ product: p, collaborators, own = false }: { prod
         {saleType === "shop" ? <Field label="Giá vốn (₫)">
           <SmartMoneyInput name="cost" type="number" min="0" required defaultValue={p?.cost} />
         </Field> : <input type="hidden" name="cost" value="0" />}
-        <Field label={p ? "Tồn kho (điều chỉnh riêng)" : "Tồn kho ban đầu"}>
-          <input name="stock" type="number" min="0" readOnly={!!p} defaultValue={p?.stock || 0} />
+        <Field label={p ? "Số lượng tồn kho" : "Tồn kho ban đầu"}>
+          <input name="stock" type="number" min="0" max="999999" step="1" required defaultValue={p?.stock || 0} />
+          {p && <input name="expected_stock" type="hidden" value={p.stock} />}
         </Field>
         <Field label="Màu sản phẩm">
           <input name="color" type="color" defaultValue={p?.color || "#676b63"} />

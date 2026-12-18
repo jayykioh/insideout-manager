@@ -112,7 +112,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         );
         if (!product) throw Error("Sản phẩm không còn được bán.");
         if(s.user.role==='collaborator'&&(product.sale_type!=='collaborator'||product.collaborator_id!==s.user.id))throw Error('Sản phẩm không thuộc tài khoản này.');
-        if (l.price !== product.price)
+        if (!admin && l.price !== product.price)
           throw Error("Giá đã thay đổi. Vui lòng thêm lại sản phẩm.");
         if (!c.offline && product.stock < l.quantity)
           throw Error("Số lượng vượt tồn kho.");
@@ -237,7 +237,13 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
       if (s.products.some((x) => x.sku === product.sku && x.id !== product.id))
         throw Error("SKU đã tồn tại.");
       const old = s.products.find((x) => x.id === product.id);
-      if (old) Object.assign(old, { ...product, stock: old.stock });
+      if (old) {
+        const changed = product.expected_stock !== undefined && product.stock !== product.expected_stock;
+        if (changed && old.stock !== product.expected_stock)
+          throw Error("Tồn kho đã thay đổi. Đóng và mở lại sản phẩm để kiểm tra số lượng mới.");
+        if (changed) s.movements.unshift({ id: crypto.randomUUID(), product_id: old.id, quantity: product.stock - old.stock, reason: "Sửa số lượng trong sản phẩm", created_at: now });
+        Object.assign(old, { ...product, stock: changed ? product.stock : old.stock });
+      }
       else s.products.unshift({ ...product, id: crypto.randomUUID() });
       if (product.collaborator_id && product.id) {
         for (const order of s.orders) for (const line of order.lines) {

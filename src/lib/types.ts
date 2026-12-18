@@ -17,6 +17,7 @@ export type Product = {
   variant: string;
   price: number;
   stock: number;
+  reserved_stock?: number;
   active: boolean;
   color: string;
   kind: string;
