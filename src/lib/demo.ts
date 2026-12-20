@@ -121,6 +121,8 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
           id: crypto.randomUUID(),
           product_id: product.id,
           quantity: -l.quantity,
+          order_id: c.id,
+          stock_after: product.stock,
           reason: "Bán hàng",
           created_at: now,
         });
@@ -170,6 +172,8 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
           id: crypto.randomUUID(),
           product_id: l.product_id,
           quantity: l.quantity,
+          order_id: o.id,
+          stock_after: product?.stock,
           reason: `Hủy ${o.number}: ${reason}`,
           created_at: now,
         });
@@ -241,7 +245,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         const changed = product.expected_stock !== undefined && product.stock !== product.expected_stock;
         if (changed && old.stock !== product.expected_stock)
           throw Error("Tồn kho đã thay đổi. Đóng và mở lại sản phẩm để kiểm tra số lượng mới.");
-        if (changed) s.movements.unshift({ id: crypto.randomUUID(), product_id: old.id, quantity: product.stock - old.stock, reason: "Sửa số lượng trong sản phẩm", created_at: now });
+        if (changed) s.movements.unshift({ id: crypto.randomUUID(), product_id: old.id, quantity: product.stock - old.stock, stock_after: product.stock, reason: "Sửa số lượng trong sản phẩm", created_at: now });
         Object.assign(old, { ...product, stock: changed ? product.stock : old.stock });
       }
       else s.products.unshift({ ...product, id: crypto.randomUUID() });
@@ -269,6 +273,7 @@ export function reduceCommand(source: Snapshot, command: Command): Snapshot {
         id: crypto.randomUUID(),
         product_id: product.id,
         quantity,
+        stock_after: product.stock,
         reason: String(p.reason),
         created_at: now,
       });

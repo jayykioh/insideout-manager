@@ -92,6 +92,8 @@ export type Movement = {
   quantity: number;
   reason: string;
   created_at: string;
+  order_id?: string | null;
+  stock_after?: number | null;
 };
 export type Audit = {
   id: string;

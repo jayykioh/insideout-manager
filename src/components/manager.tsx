@@ -916,8 +916,8 @@ export default function Manager() {
             onClick={() => setModal("qr")}
           >
             <img
-              src="/qr-code-transfer.jpg"
-              alt="QR Chuyển khoản"
+              src="/momo-insideout.jpg"
+              alt="Mã chuyển khoản MoMo Inside Out"
               className="cart-qr-thumb"
             />
             <div className="cart-qr-meta">
@@ -2032,6 +2032,7 @@ export default function Manager() {
                   path={path}
                   onSave={mutate}
                   onReload={reload}
+                  onViewOrder={setReceipt}
                 />
               )}
               {path === "/admin/settings" && (
@@ -2136,7 +2137,22 @@ export default function Manager() {
         </div>
       )}
       {receipt && (
-        <Modal title="Chi tiết đơn hàng" close={() => setReceipt(null)} wide>
+        <Modal title="Chi tiết đơn hàng" close={() => setReceipt(null)} wide scrollable className="order-detail-modal" footer={
+          <div className="order-detail-actions">
+            <div className="order-detail-main-actions">
+              <button type="button" className="secondary" onClick={() => setReceipt(null)}>Đóng</button>
+              <button type="button" className="primary order-print-btn" onClick={() => window.print()}>
+                <Printer size={16} /><span>In bill</span>
+              </button>
+            </div>
+            {receipt.status === "completed" && !receipt.sync &&
+              (admin || (!collaborator && data.settings.allow_staff_cancel)) && (
+                <button type="button" className="order-cancel-action" disabled={busy} onClick={() => {
+                  setReceipt(null); setCancelingOrder(receipt);
+                }}><XCircle size={16} /><span>Hủy đơn</span></button>
+              )}
+          </div>
+        }>
           <div className={"order-details" + (receipt.status === "cancelled" ? " is-cancelled" : "")}>
             <div className="order-details-header">
               <div className="order-details-meta">
@@ -2374,40 +2390,6 @@ export default function Manager() {
             )}
             <div className="receipt-divider" />
             <p className="receipt-footer">{data.settings.receipt_footer}</p>
-          </div>
-          <div className="order-detail-actions">
-            <div className="order-detail-main-actions">
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => setReceipt(null)}
-              >
-                Đóng
-              </button>
-              <button
-                type="button"
-                className="primary order-print-btn"
-                onClick={() => window.print()}
-              >
-                <Printer size={16} />
-                <span>In bill</span>
-              </button>
-            </div>
-            {receipt.status === "completed" && !receipt.sync &&
-              (admin || (!collaborator && data.settings.allow_staff_cancel)) && (
-                <button
-                  type="button"
-                  className="order-cancel-action"
-                  disabled={busy}
-                  onClick={() => {
-                    setReceipt(null);
-                    setCancelingOrder(receipt);
-                  }}
-                >
-                  <XCircle size={16} />
-                  <span>Hủy đơn</span>
-                </button>
-              )}
           </div>
           {error && (
             <p className="form-error" role="alert">
@@ -2866,17 +2848,18 @@ export default function Manager() {
       )}
 
       {modal === "qr" && (
-        <Modal title="Thanh toán chuyển khoản" close={() => setModal(null)}>
-          <div style={{ textAlign: "center", padding: "10px 0" }}>
+        <Modal title="Thanh toán chuyển khoản" close={() => setModal(null)} scrollable className="transfer-modal" footer={
+          <button type="button" className="primary" onClick={() => setModal(null)}>Đã nhận được tiền</button>
+        }>
+          <div className="transfer-content">
             <img
-              src="/qr-code-transfer.jpg"
-              alt="QR Code Chuyển khoản"
-              style={{ width: "100%", maxWidth: "340px", borderRadius: "12px", border: "1px solid var(--border)", margin: "0 auto", display: "block" }}
+              src="/momo-insideout.jpg"
+              alt="Mã chuyển khoản MoMo Inside Out, người nhận DOAN TRONG LUC"
+              width={981}
+              height={1410}
+              className="transfer-image"
             />
-            <p style={{ marginTop: 24, fontSize: 14, color: "var(--text)" }}>Vui lòng kiểm tra kỹ giao dịch trước khi xác nhận đơn hàng.</p>
-            <button className="primary" onClick={() => setModal(null)} style={{ marginTop: 20, width: "100%", minHeight: 48, fontSize: 16 }}>
-              Đã nhận được tiền
-            </button>
+            <p>Vui lòng kiểm tra kỹ giao dịch trước khi xác nhận đơn hàng.</p>
           </div>
         </Modal>
       )}

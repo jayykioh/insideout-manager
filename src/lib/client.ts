@@ -154,7 +154,7 @@ export async function saveConsignmentProduct(payload: unknown) {
   if(existing) {
     const changed=input.expected_stock!==undefined&&input.stock!==input.expected_stock;
     if(changed&&existing.stock!==input.expected_stock)throw Error("Tồn kho đã thay đổi. Đóng và mở lại sản phẩm để kiểm tra số lượng mới.");
-    if(changed)s.movements.unshift({id:crypto.randomUUID(),product_id:id,quantity:input.stock-existing.stock,reason:"Sửa số lượng trong sản phẩm",created_at:new Date().toISOString()});
+    if(changed)s.movements.unshift({id:crypto.randomUUID(),product_id:id,quantity:input.stock-existing.stock,stock_after:input.stock,reason:"Sửa số lượng trong sản phẩm",created_at:new Date().toISOString()});
     Object.assign(existing,{...input,stock:changed?input.stock:existing.stock});
   }
   else s.products.unshift({...input,id,sale_type:"collaborator",collaborator_id:actor.id} as Product);
@@ -185,7 +185,7 @@ export async function adjustConsignmentStock(product_id:string,quantity:number,r
   const actor=s.members.find(m=>m.id===sessionStorage.getItem("io-user")&&m.active);
   const p=s.products.find(p=>p.id===product_id&&p.collaborator_id===actor?.id);
   if(actor?.role!=="collaborator"||!p||!Number.isInteger(quantity)||quantity===0||p.stock+quantity<0||!reason.trim())throw Error("Điều chỉnh không hợp lệ.");
-  p.stock+=quantity;await store.put("kv",s,"demo");
+  p.stock+=quantity;s.movements.unshift({id:crypto.randomUUID(),product_id:p.id,quantity,stock_after:p.stock,reason,created_at:new Date().toISOString()});await store.put("kv",s,"demo");
 }
 export async function consignmentAction(type:"request_fee"|"set_fee"|"record_spending"|"confirm_fee"|"request_product_change"|"resolve_product_change",payload:{collaborator_id?:string;month?:string;amount?:number;note?:string;product_id?:string;request_id?:string}) {
   if (!isDemo()) return request("consignment/action",{type,payload});

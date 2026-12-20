@@ -69,13 +69,20 @@ export function Modal({
   children,
   close,
   wide = false,
+  className = "",
+  scrollable = false,
+  footer,
 }: {
   title: string;
   children: ReactNode;
   close: () => void;
   wide?: boolean;
+  className?: string;
+  scrollable?: boolean;
+  footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const backdropDown = useRef(false);
   useEffect(() => {
     const el = ref.current;
     el?.showModal();
@@ -86,10 +93,18 @@ export function Modal({
       ref={ref}
       aria-label={title}
       onCancel={close}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) close();
+      onPointerDown={(event) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        backdropDown.current = event.target === event.currentTarget &&
+          (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom);
       }}
-      className={"modal" + (wide ? " modal-wide" : "")}
+      onClick={(e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        if (backdropDown.current && e.target === e.currentTarget &&
+          (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) close();
+        backdropDown.current = false;
+      }}
+      className={["modal", wide ? "modal-wide" : "", scrollable ? "modal-scroll-layout" : "", className].filter(Boolean).join(" ")}
     >
       <div className="modal-header">
         <h2>{title}</h2>
@@ -97,7 +112,8 @@ export function Modal({
           <X size={20} />
         </IconButton>
       </div>
-      {children}
+      {scrollable ? <div className="modal-body">{children}</div> : children}
+      {footer && <div className="modal-footer">{footer}</div>}
     </dialog>
   );
 }

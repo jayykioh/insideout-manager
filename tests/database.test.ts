@@ -299,5 +299,38 @@ test('PostgreSQL migration, RLS, transaction integrity and PIN lockout',async t=
    }
   } finally {await db.exec('rollback');}
  });
+ await t.test('inventory snapshots keep the balance at each sale, return and manual adjustment',async()=>{
+  await as(admin);
+  const id=crypto.randomUUID();
+  await command('product',{id,name:'Balance snapshot',sku:'BALANCE-QA',category:'Áo',variant:'M',kind:'tee',color:'#676b63',price:300000,cost:0,stock:5,active:true,sale_type:'shop',collaborator_id:null});
+  const p={...sale,id:crypto.randomUUID(),shift_id:null,lines:[{product_id:id,quantity:2,price:300000}],cash:550000,transfer:0,discount:50000};
+  await command('checkout',p);
+  const sold=(await db.query<{stock_after:number;order_id:string}>('select stock_after,order_id from public.inventory_movements where product_id=$1 and quantity=-2',[id])).rows[0];
+  assert.equal(sold.stock_after,3);assert.equal(sold.order_id,p.id);
+  await command('cancel',{id:p.id,reason:'Khách đổi ý'});
+  await command('stock',{id,quantity:4,reason:'Nhập thêm'});
+  const entries=(await db.query<{quantity:number;stock_after:number}>('select quantity,stock_after from public.inventory_movements where product_id=$1 order by created_at,id',[id])).rows;
+  assert.deepEqual(entries.map(x=>[x.quantity,x.stock_after]),[[5,5],[-2,3],[2,5],[4,9]]);
+  const state=(await db.query<{s:Snapshot}>('select public.manager_state() s')).rows[0].s;
+  assert.equal(state.movements.find(m=>m.order_id===p.id&&m.quantity<0)?.stock_after,3);
+  await as(staff);assert.equal((await db.query('select * from public.inventory_movements where product_id=$1',[id])).rows.length,0);
+  await assert.rejects(db.query('select public.capture_inventory_stock_after()'));
+ });
+ await t.test('legacy stock balances reconstruct from all movements and leave timestamp ties unknown',async()=>{
+  await db.exec('reset role;begin');
+  try {
+   const id=crypto.randomUUID();
+   await db.query("insert into public.products(id,shop_id,name,sku,category,variant,price,stock) values($1,$2,'Legacy balances','LEGACY-BALANCE-QA','Áo','M',100000,9)",[id,shop]);
+   await db.exec('alter table public.inventory_movements disable trigger inventory_stock_after');
+   for(const [quantity,at] of [[-1,'2026-01-01T00:00:00Z'],[-2,'2026-01-02T00:00:00Z']] as const)await db.query("insert into public.inventory_movements(shop_id,product_id,quantity,reason,created_at) values($1,$2,$3,'Legacy',$4)",[shop,id,quantity,at]);
+   const migration=(await readdir('supabase/migrations')).find(f=>f.endsWith('_inventory_stock_after.sql'))!;
+   const backfill='with balances as ('+(await readFile('supabase/migrations/'+migration,'utf8')).split('with balances as (')[1].split('create function')[0];
+   await db.exec(backfill);
+   assert.deepEqual((await db.query<{stock_after:number}>('select stock_after from public.inventory_movements where product_id=$1 order by created_at',[id])).rows.map(r=>r.stock_after),[11,9]);
+   await db.query("update public.inventory_movements set created_at='2026-01-01',stock_after=null where product_id=$1",[id]);
+   await db.exec(backfill);
+   assert.ok((await db.query<{stock_after:number|null}>('select stock_after from public.inventory_movements where product_id=$1',[id])).rows.every(r=>r.stock_after===null));
+  } finally {await db.exec('rollback');}
+ });
  await db.close();
 });

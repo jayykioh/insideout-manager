@@ -11,7 +11,8 @@ import {
   UserPlus,
   ArrowRightLeft,
 } from "lucide-react";
-import type { Snapshot, Command, PayrollLine } from "@/lib/types";
+import type { Snapshot, Command, PayrollLine, Order } from "@/lib/types";
+import { inventoryEntry } from "@/lib/inventory-history";
 import { businessDay, date, money } from "@/lib/domain";
 import { SmartMoneyInput } from "./shared/smart-money-input";
 import { calculatePeriod } from "@/lib/payroll";
@@ -28,6 +29,7 @@ type Props = {
   path: string;
   onSave: (command: Command) => Promise<boolean>;
   onReload: () => Promise<Snapshot>;
+  onViewOrder: (order: Order) => void;
 };
 const csvValue = (v: unknown) =>
   '"' +
@@ -67,6 +69,7 @@ export default function OperationsPanel({
   path,
   onSave,
   onReload,
+  onViewOrder,
 }: Props) {
   const today = businessDay(new Date().toISOString());
   const [start, setStart] = useState(today.slice(0, 7) + "-01"),
@@ -697,11 +700,10 @@ export default function OperationsPanel({
               }}
             >
               {data.movements.slice(0, 100).map((m, index, arr) => {
+                const entry = inventoryEntry(m, data);
                 const isPositive = m.quantity > 0;
                 const isNegative = m.quantity < 0;
-                const productName =
-                  data.products.find((p) => p.id === m.product_id)?.name ||
-                  "Sản phẩm không xác định";
+                const productName = entry.productName;
                 return (
                   <div
                     key={m.id}
@@ -784,8 +786,22 @@ export default function OperationsPanel({
                         >
                           {isPositive ? "+" : ""}
                           {m.quantity}
+                          <span className="inventory-unit"> sản phẩm</span>
                         </span>
                       </div>
+
+                      <div className="inventory-balance">
+                        {entry.variant && <span>{entry.variant}</span>}
+                        <strong>{entry.stockAfter != null ? `Tồn sau giao dịch: ${entry.stockAfter} sản phẩm` : "Chưa có số dư tại thời điểm này"}</strong>
+                      </div>
+                      {entry.order ? (
+                        <button type="button" className="inventory-order-link" onClick={() => onViewOrder(entry.order!)}>
+                          <span>Đơn {entry.order.number}{entry.order.status === "cancelled" ? " · Đã hủy" : ""}</span>
+                          <strong>Tổng đơn {money(entry.order.total)}</strong>
+                          {entry.itemTotal !== undefined && <small>Giá trị sản phẩm sau giảm giá: {money(entry.itemTotal)}</small>}
+                          <span className="inventory-order-action">Xem chi tiết →</span>
+                        </button>
+                      ) : m.order_id ? <span className="muted small-text">Đơn {m.order_id.slice(0, 8).toUpperCase()} · Không có chi tiết đơn</span> : null}
 
                       <div
                         style={{
