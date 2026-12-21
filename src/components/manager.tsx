@@ -406,12 +406,7 @@ export default function Manager() {
       // Fire relevant notifications
       if (command.type === "open_shift") notifyShiftOpen();
       if (command.type === "close_shift") {
-        const shiftSales = data
-          ? data.orders
-            .filter((o) => o.status === "completed" && o.shift_id === (command.payload as { id?: string }).id)
-            .reduce((s, o) => s + o.total, 0)
-          : 0;
-        notifyShiftClose(money(shiftSales));
+        notifyShiftClose(data?.user.name || "Bạn");
       }
       if (command.type === "expense") {
         notifyExpense(

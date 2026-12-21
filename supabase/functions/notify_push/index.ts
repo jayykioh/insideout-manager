@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webPush from "npm:web-push@3.6.7";
-import { messageForRecipient } from "./recipient.ts";
+import { messageForRecipient, shiftCloseAdminMessage, type ShiftCloseDetails, type PushMessage } from "./recipient.ts";
 import { deliverBatch } from "./delivery.ts";
 
 const VAPID_PUBLIC_KEY = Deno.env.get("VAPID_PUBLIC_KEY")!;
@@ -24,7 +24,7 @@ serve(async (req) => {
     const incoming = body.record;
     const table = body.table;
     
-    if (!incoming || !incoming.shop_id || !incoming.id || !['orders','expenses'].includes(table)) {
+    if (!incoming || !incoming.shop_id || !incoming.id || !['orders','expenses','shifts'].includes(table)) {
       return new Response("Invalid payload", { status: 400 });
     }
     const lookup=await supabaseClient.from('push_notification_jobs').select('id').eq('record_id',incoming.id).eq('shop_id',incoming.shop_id).eq('source_table',table).maybeSingle();
@@ -37,7 +37,7 @@ serve(async (req) => {
     // Resolve the committed record instead of trusting webhook-supplied details.
     const {data:payload,error:recordError}=await supabaseClient.from(table).select('*').eq('id',incoming.id).eq('shop_id',incoming.shop_id).single();
     if(recordError)throw recordError;
-    if(!payload || (table==='orders' && payload.status!=='completed')){
+    if(!payload || (table==='orders' && payload.status!=='completed') || (table==='shifts' && !['submitted','approved'].includes(payload.status))){
       await supabaseClient.from('push_notification_jobs').update({status:'skipped',completed_at:new Date().toISOString(),last_error:'Record no longer eligible'}).eq('id',job.id);
       return new Response(JSON.stringify({success:true,skipped:true}));
     }
@@ -54,6 +54,13 @@ serve(async (req) => {
     // Identify if it's an order or expense based on the table name
     const title = "Thông báo mới";
     let bodyText = "";
+    let shiftDetails: ShiftCloseDetails | null = null;
+    if (table === 'shifts') {
+      const details = await supabaseClient.rpc('shift_close_notification_details', {p_shop: payload.shop_id, p_shift: payload.id});
+      if (details.error) throw details.error;
+      if (!details.data) throw Error('Closed shift details not found');
+      shiftDetails = details.data;
+    }
 
     // Filter out the person who created the action
     const notifySubs = subscriptions.filter((sub: { user_id: string }) => {
@@ -96,7 +103,7 @@ serve(async (req) => {
       bodyText = `Chi phí mới: ${new Intl.NumberFormat("vi-VN", { style: "currency", currency: "VND" }).format(payload.amount)} - ${payload.note}`;
     }
 
-    const notificationPayload = {
+    const notificationPayload: PushMessage = shiftDetails ? shiftCloseAdminMessage(shiftDetails) : {
       title,
       options: {
         body: bodyText,
@@ -107,7 +114,7 @@ serve(async (req) => {
     };
 
     const eligibleSubs = notifySubs.flatMap((sub: { id: string; user_id: string; endpoint: string; p256dh: string; auth: string }) => {
-      const scopedPayload=messageForRecipient({userId:sub.user_id,role:roles.get(sub.user_id) as string|undefined,actorId:payload.user_id||payload.actor_id,table,items:consignedItems||[],general:notificationPayload});
+      const scopedPayload=messageForRecipient({userId:sub.user_id,role:roles.get(sub.user_id) as string|undefined,actorId:payload.user_id||payload.actor_id,table,items:consignedItems||[],general:notificationPayload,employeeName:shiftDetails?.employee_name});
       if(!scopedPayload)return [];
       return [{...sub,message:scopedPayload}];
     });

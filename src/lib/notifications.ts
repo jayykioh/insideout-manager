@@ -1,3 +1,5 @@
+import { shiftCloseStaffMessage } from "../../supabase/functions/notify_push/recipient";
+
 /** Browser-side PWA notification utility.
  *  Keeps all notification logic in one place so components stay clean.
  */
@@ -159,13 +161,15 @@ export const notifyShiftOpen = () =>
     url: "/shift",
   });
 
-export const notifyShiftClose = (totalSales: string) =>
-  notify({
-    title: "Ca làm việc kết thúc",
-    body: `Doanh thu ca: ${totalSales}. Đang chờ quản lý phê duyệt.`,
+export const notifyShiftClose = (employeeName: string) => {
+  const message = shiftCloseStaffMessage(employeeName);
+  return notify({
+    title: message.title,
+    body: message.options.body,
     icon: "shift",
     url: "/shift",
   });
+};
 
 export const notifyExpense = (note: string, amount: string) =>
   notify({
