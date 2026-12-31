@@ -182,6 +182,11 @@ export default function Manager() {
   const [customPrices, setCustomPrices] = useState<Record<string, number>>({});
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Tất cả");
+  const [saleFilter, setSaleFilter] = useState<"all" | "shop" | "collaborator">("all");
+  const [collaboratorFilter, setCollaboratorFilter] = useState("all");
+  const [posSort, setPosSort] = useState<
+    "default" | "consignment_first" | "shop_first" | "price_asc" | "price_desc" | "stock_desc"
+  >("default");
 
   const [discount, setDiscount] = useState("");
   const [note, setNote] = useState("");
@@ -496,18 +501,74 @@ export default function Manager() {
   const discountVal = discount === "" ? 0 : Number(discount);
   const total = subtotal - discountVal;
   const itemCount = lines.reduce((s, l) => s + l.quantity, 0);
-  const selected = data.products.filter(
-    (p) =>
-      p.active &&
-      (category === "Tất cả" || p.category === category) &&
-      (p.name + " " + p.sku + " " + p.variant)
-        .toLowerCase()
-        .includes(search.toLowerCase()),
+  const availableStock = (product: Product) => product.stock - (product.reserved_stock || 0);
+  const activeProducts = data.products.filter((p) => p.active);
+  const posCategories = [
+    "Tất cả",
+    ...new Set(activeProducts.map((p) => p.category)),
+  ];
+  const consignmentCount = activeProducts.filter(
+    (p) => p.sale_type === "collaborator",
+  ).length;
+  const posCollaborators = data.members.filter(
+    (m) =>
+      m.role === "collaborator" &&
+      activeProducts.some((p) => p.sale_type === "collaborator" && p.collaborator_id === m.id),
   );
+  const searchQuery = search.trim().toLowerCase();
+  const filteredProducts = activeProducts.filter((p) => {
+    if (category !== "Tất cả" && p.category !== category) return false;
+    if (saleFilter === "shop" && p.sale_type === "collaborator") return false;
+    if (saleFilter === "collaborator") {
+      if (p.sale_type !== "collaborator") return false;
+      if (collaboratorFilter !== "all" && p.collaborator_id !== collaboratorFilter) {
+        return false;
+      }
+    }
+    if (
+      searchQuery &&
+      !(p.name + " " + p.sku + " " + p.variant).toLowerCase().includes(searchQuery)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const selected =
+    posSort === "default"
+      ? filteredProducts
+      : [...filteredProducts].sort((a, b) => {
+          if (posSort === "consignment_first") {
+            return (
+              (b.sale_type === "collaborator" ? 1 : 0) -
+              (a.sale_type === "collaborator" ? 1 : 0)
+            );
+          }
+          if (posSort === "shop_first") {
+            return (
+              (a.sale_type === "collaborator" ? 1 : 0) -
+              (b.sale_type === "collaborator" ? 1 : 0)
+            );
+          }
+          if (posSort === "price_asc") return a.price - b.price;
+          if (posSort === "price_desc") return b.price - a.price;
+          return availableStock(b) - availableStock(a);
+        });
+  const hasPosFilter =
+    Boolean(searchQuery) ||
+    category !== "Tất cả" ||
+    saleFilter !== "all" ||
+    collaboratorFilter !== "all" ||
+    posSort !== "default";
+  const resetPosFilters = () => {
+    setSearch("");
+    setCategory("Tất cả");
+    setSaleFilter("all");
+    setCollaboratorFilter("all");
+    setPosSort("default");
+  };
   const today = businessDay(new Date().toISOString());
   const sales = data.orders.filter((o) => o.status === "completed");
   const todaySales = sales.filter((o) => businessDay(o.created_at) === today);
-  const availableStock = (product: Product) => product.stock - (product.reserved_stock || 0);
   const removeCartLine = (id: string) => {
     if (checkoutInFlight.current) return;
     setCart((old) => {
@@ -1209,39 +1270,123 @@ export default function Manager() {
                           <kbd>/</kbd>
                         )}
                       </label>
-                      <IconButton
-                        label="Xóa bộ lọc"
-                        onClick={() => {
-                          setSearch("");
-                          setCategory("Tất cả");
-                        }}
-                      >
-                        <SlidersHorizontal size={18} />
-                      </IconButton>
-                    </div>
-                    <div className="category-tabs">
-                      {[
-                        "Tất cả",
-                        ...new Set(
-                          data.products
-                            .filter((p) => p.active)
-                            .map((p) => p.category),
-                        ),
-                      ].map((c) => (
+                      {hasPosFilter && (
                         <button
-                          className={category === c ? "selected" : ""}
-                          key={c}
-                          onClick={() => setCategory(c)}
+                          type="button"
+                          className="catalog-reset-btn"
+                          onClick={resetPosFilters}
+                          title="Đặt lại bộ lọc"
                         >
-                          {c === "Tất cả" && <Grid2X2 size={14} />} {c}
+                          <X size={15} />
+                          <span>Đặt lại</span>
                         </button>
-                      ))}
+                      )}
+                    </div>
+                    <div className="category-tabs" role="tablist" aria-label="Danh mục sản phẩm">
+                      {posCategories.map((c) => {
+                        const count =
+                          c === "Tất cả"
+                            ? activeProducts.length
+                            : activeProducts.filter((p) => p.category === c).length;
+                        return (
+                          <button
+                            type="button"
+                            role="tab"
+                            aria-selected={category === c}
+                            className={category === c ? "selected" : ""}
+                            key={c}
+                            onClick={() => setCategory(c)}
+                          >
+                            {c === "Tất cả" && <Grid2X2 size={14} />}
+                            <span>{c}</span>
+                            <span className="category-tab-count">{count}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="catalog-controls">
+                      {consignmentCount > 0 && (
+                        <div className="pos-source-group" role="group" aria-label="Nguồn hàng">
+                          {[
+                            { id: "all" as const, label: "Tất cả" },
+                            { id: "shop" as const, label: "Cửa hàng" },
+                            {
+                              id: "collaborator" as const,
+                              label: `Ký gửi (${consignmentCount})`,
+                            },
+                          ].map((opt) => (
+                            <button
+                              type="button"
+                              key={opt.id}
+                              className={saleFilter === opt.id ? "active" : ""}
+                              onClick={() => {
+                                setSaleFilter(opt.id);
+                                if (opt.id !== "collaborator") {
+                                  setCollaboratorFilter("all");
+                                }
+                              }}
+                            >
+                              {opt.id === "collaborator" && <Package size={13} />}
+                              <span>{opt.label}</span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {saleFilter === "collaborator" && posCollaborators.length > 1 && (
+                        <div className="pos-sort-wrap">
+                          <select
+                            aria-label="Lọc cộng tác viên ký gửi"
+                            className="pos-sort-select"
+                            value={collaboratorFilter}
+                            onChange={(e) => setCollaboratorFilter(e.target.value)}
+                          >
+                            <option value="all">Mọi ký gửi</option>
+                            {posCollaborators.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown size={14} className="pos-sort-chevron" />
+                        </div>
+                      )}
+                      <div className="pos-sort-wrap pos-sort-right">
+                        <SlidersHorizontal size={13} className="pos-sort-icon" />
+                        <select
+                          aria-label="Sắp xếp sản phẩm"
+                          className="pos-sort-select with-icon"
+                          value={posSort}
+                          onChange={(e) =>
+                            setPosSort(e.target.value as typeof posSort)
+                          }
+                        >
+                          <option value="default">Mặc định</option>
+                          {consignmentCount > 0 && (
+                            <option value="consignment_first">Ký gửi lên đầu</option>
+                          )}
+                          {consignmentCount > 0 && (
+                            <option value="shop_first">Cửa hàng lên đầu</option>
+                          )}
+                          <option value="price_asc">Giá: Thấp → Cao</option>
+                          <option value="price_desc">Giá: Cao → Thấp</option>
+                          <option value="stock_desc">Tồn kho nhiều nhất</option>
+                        </select>
+                        <ChevronDown size={14} className="pos-sort-chevron" />
+                      </div>
                     </div>
                     <div className="catalog-meta">
-                      <span>{selected.length} sản phẩm</span>
                       <span>
-                        Sắp xếp: <b>Mặc định</b>
+                        Hiển thị <b>{selected.length}</b> / {activeProducts.length} sản phẩm
                       </span>
+                      {hasPosFilter && (
+                        <button
+                          type="button"
+                          className="catalog-meta-clear"
+                          onClick={resetPosFilters}
+                        >
+                          Xóa bộ lọc
+                        </button>
+                      )}
                     </div>
                     <div className="product-grid">
                       {selected.map((p) => (
@@ -1300,11 +1445,9 @@ export default function Manager() {
                         detail="Thử tên hoặc mã SKU khác."
                         action={
                           <button
+                            type="button"
                             className="secondary"
-                            onClick={() => {
-                              setSearch("");
-                              setCategory("Tất cả");
-                            }}
+                            onClick={resetPosFilters}
                           >
                             Xóa bộ lọc
                           </button>
