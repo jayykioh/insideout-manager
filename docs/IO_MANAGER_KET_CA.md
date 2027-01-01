@@ -32,7 +32,7 @@ Tiêu đề:
 Nội dung:
 
 ```text
-Cảm ơn {Tên nhân viên} vì một ngày làm việc chăm chỉ nha! Về nhà cẩn thận, ăn ngon và nghỉ ngơi thật ấm áp nhé 💛
+Cảm ơn {Tên nhân viên} vì một ngày làm việc chăm chỉ nha! 
 ```
 
 Tên được lấy từ hồ sơ phía máy chủ. Nếu tên trống sau khi trim, dùng `Nhân viên`.
